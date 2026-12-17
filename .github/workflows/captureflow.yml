@@ -1,0 +1,25 @@
+name: CaptureFlow Windows
+on:
+  push:
+    branches: [captureflow]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - shell: cmd
+        run: build.cmd
+      - shell: pwsh
+        run: |
+          $test = Start-Process ./CaptureFlow.exe -ArgumentList '--test' -PassThru -Wait
+          if ($test.ExitCode -ne 0) { throw "Self-test failed" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CaptureFlow
+          path: |
+            CaptureFlow.exe
+            Install.cmd
+            README.md
+            Remove.cmd
