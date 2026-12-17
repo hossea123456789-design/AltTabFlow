@@ -65,7 +65,7 @@ class Editor:Form {
         Tool(Keys.P,"펜");Tool(Keys.S,"사각형");Tool(Keys.O,"타원");Tool(Keys.L,"선");Tool(Keys.A,"화살표");
         Tool(Keys.B,"가림");Tool(Keys.T,"글자");Tool(Keys.E,"지우개");Tool(Keys.X,"자르기");
         bar.Items.Add(new ToolStripSeparator());
-        var swatch=Btn(bar,"● 색",()=>PickColor());swatch.ForeColor=ink;
+        ToolStripButton swatch=null;swatch=Btn(bar,"● 색",()=>PickColor());swatch.ForeColor=ink;
         void PickColor(){using var d=new ColorDialog{Color=ink,FullOpen=true};if(d.ShowDialog()==DialogResult.OK)swatch.ForeColor=ink=d.Color;}
         var widths=new ToolStripDropDownButton("4 px");
         foreach(int w in new[]{1,2,3,4,6,8,12,16,24,36})widths.DropDownItems.Add(w+" px",null,(_,_)=>{thickness=w;widths.Text=w+" px";});
@@ -184,6 +184,22 @@ class Editor:Form {
         };
         if(act==null)return base.ProcessCmdKey(ref msg,key);
         App.Safe(act);return true;
+    }
+    internal void CheckEdits(){
+        if(tool!=Keys.P)throw new Exception("default");
+        Choose(Keys.S);
+        Begin(canvas,new MouseEventArgs(MouseButtons.Left,1,5,5,0));
+        End(canvas,new MouseEventArgs(MouseButtons.Left,1,80,40,0));
+        if(scene.Marks.Count!=1)throw new Exception("draw");
+        using(var image=Flatten())if(image.GetPixel(5,20).R<120)throw new Exception("stroke");
+        Commit(scene with{Crop=new Rectangle(2,4,100,50)});
+        using(var image=Flatten())if(image.Size!=new Size(100,50)||image.GetPixel(3,16).R<120)throw new Exception("crop");
+        Travel(undo,redo);
+        if(scene.Crop.Width!=200)throw new Exception("undo");
+        Travel(redo,undo);
+        if(scene.Crop.Width!=100)throw new Exception("redo");
+        ResetAll();
+        if(scene.Marks.Count!=0||scene.Crop.Width!=200||tool!=Keys.P)throw new Exception("reset");
     }
     protected override void Dispose(bool disposing){if(disposing)original?.Dispose();base.Dispose(disposing);}
 }

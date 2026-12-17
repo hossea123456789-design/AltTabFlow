@@ -138,7 +138,7 @@ class App:ApplicationContext {
         if(last==null){Warn("아직 캡처가 없습니다.");return;}
         new Editor((Bitmap)last.Clone()).Show();
     }
-    public async void Start(bool video){
+    public void Start(bool video){
         if(picker!=null||recorder!=null)return;
         toast?.Close();
         try{
@@ -150,7 +150,6 @@ class App:ApplicationContext {
             };
             sel.Show();sel.Activate();
         }catch(Exception ex){picker=null;Warn(ex.Message);}
-        await Task.CompletedTask;
     }
     async Task Record(Rectangle region){
         recorder=new Recorder();tray.Text="● 녹화 중 · Win + Shift + S 종료";tray.Icon=SystemIcons.Warning;

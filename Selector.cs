@@ -18,7 +18,7 @@ class Selector:Form {
     List<Point> path=new();
     FlowLayoutPanel tools=new(){AutoSize=true,BackColor=Color.FromArgb(28,36,54),Padding=new Padding(6),WrapContents=false};
     public Bitmap Result;
-    public Rectangle Area;
+    public Rectangle Area {get;private set;}
     protected override Size DefaultMaximumSize=>new Size(65535,65535);
     public Selector(bool video){
         FormBorderStyle=FormBorderStyle.None;StartPosition=FormStartPosition.Manual;

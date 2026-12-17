@@ -7,15 +7,14 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 10.0.x
       - shell: cmd
         run: build.cmd
       - shell: pwsh
         run: |
+          $env:CF_VIDEO_TEST = "1"
           $test = Start-Process ./CaptureFlow.exe -ArgumentList '--test' -PassThru -Wait
           if ($test.ExitCode -ne 0) { Get-Content error.log; throw "Self-test failed" }
       - uses: actions/upload-artifact@v4
