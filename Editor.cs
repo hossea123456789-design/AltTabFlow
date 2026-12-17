@@ -32,6 +32,7 @@ class Editor:Form {
     }
     record Scene(Rectangle Crop,List<Mark> Marks);
     Bitmap original;
+    Sharing sharing=new();
     Scene scene;
     Stack<Scene> undo=new(),redo=new();
     Keys tool=Keys.P;
@@ -76,7 +77,7 @@ class Editor:Form {
         commands.Items.Add(new ToolStripSeparator());
         Btn(commands,"↶ 실행 취소",()=>Travel(undo,redo));Btn(commands,"↷ 다시 실행",()=>Travel(redo,undo));Btn(commands,"원본",ResetAll);
         Btn(commands,"−",()=>ScaleBy(.8));Btn(commands,"맞춤",()=>{fit=true;LayoutCanvas();});Btn(commands,"+",()=>ScaleBy(1.25));
-        Btn(commands,"인쇄",Print);Btn(commands,"설정",()=>App.Current.Settings());
+        Btn(commands,"공유",()=>{using var snap=Flatten();sharing.Show(Handle,snap);});Btn(commands,"인쇄",Print);Btn(commands,"설정",()=>App.Current.Settings());
         canvas.Paint+=(_,e)=>{
             var g=e.Graphics;
             g.ScaleTransform((float)zoom,(float)zoom);g.TranslateTransform(-scene.Crop.X,-scene.Crop.Y);
@@ -163,14 +164,23 @@ class Editor:Form {
     async void Scan(){
         try{
             using var b=Flatten();status.Text="  텍스트 인식 중…";
-            string text=await Recorder.Scan(b);
+            var snapshot=scene;var (text,boxes)=await Recorder.Scan(b);
             if(IsDisposed)return;
             LayoutCanvas();if(string.IsNullOrWhiteSpace(text)){App.Warn("인식된 글자가 없습니다.");return;}
             using var f=new Form{Text="텍스트 인식   /   드래그하여 일부 복사",Size=new Size(600,410),StartPosition=FormStartPosition.CenterParent};
             var field=new TextBox{Multiline=true,ScrollBars=ScrollBars.Vertical,Text=text,Dock=DockStyle.Fill};
             var btn=new Button{Text="전체 복사",Dock=DockStyle.Bottom,Height=45};
             btn.Click+=(_,_)=>App.Safe(()=>{Clipboard.SetText(field.Text);f.Close();});
-            f.Controls.Add(field);f.Controls.Add(btn);f.ShowDialog(this);
+            var redact=new Button{Text=$"이메일·전화번호 추정 행 가리기 ({boxes.Count}줄) · 적용 후 확인 필요",Dock=DockStyle.Bottom,Height=42,Enabled=boxes.Count>0&&snapshot==scene};
+            redact.Click+=(_,_)=>{
+                var marks=new List<Mark>(snapshot.Marks);
+                foreach(var region in boxes){
+                    var r=region;r.Offset(snapshot.Crop.Location);
+                    marks.Add(new Mark(Keys.B,Color.Black,1,[r.Location,new Point(r.Right,r.Bottom)]));
+                }
+                Commit(snapshot with{Marks=marks});f.Close();
+            };
+            f.Controls.Add(field);f.Controls.Add(redact);f.Controls.Add(btn);f.ShowDialog(this);
         }catch(Exception e){if(!IsDisposed){LayoutCanvas();App.Warn(e.Message);}}
     }
     protected override bool ProcessCmdKey(ref Message msg,Keys key){
@@ -201,5 +211,5 @@ class Editor:Form {
         ResetAll();
         if(scene.Marks.Count!=0||scene.Crop.Width!=200||tool!=Keys.P)throw new Exception("reset");
     }
-    protected override void Dispose(bool disposing){if(disposing)original?.Dispose();base.Dispose(disposing);}
+    protected override void Dispose(bool disposing){if(disposing){sharing?.Dispose();original?.Dispose();}base.Dispose(disposing);}
 }

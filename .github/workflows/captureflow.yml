@@ -17,6 +17,9 @@ jobs:
           $env:CF_VIDEO_TEST = "1"
           $test = Start-Process ./CaptureFlow.exe -ArgumentList '--test' -PassThru -Wait
           if ($test.ExitCode -ne 0) { Get-Content error.log; throw "Self-test failed" }
+          if (!(Test-Path test.mp4) -or (Get-Item test.mp4).Length -lt 256) { throw "Missing recording" }
+          $meta = [System.Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes((Resolve-Path test.mp4)))
+          foreach ($atom in @("ftyp","mdat","moov","avc1")) { if (!$meta.Contains($atom)) { throw "Missing $atom" } }
       - uses: actions/upload-artifact@v4
         with:
           name: CaptureFlow
@@ -25,3 +28,28 @@ jobs:
             Install.cmd
             README.md
             Remove.cmd
+  release:
+    if: startsWith(github.event.head_commit.message, 'Release CaptureFlow ')
+    needs: build
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: CaptureFlow
+      - shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = ([version](Get-Item CaptureFlow.exe).VersionInfo.FileVersion).ToString(3)
+          $tag = "captureflow-v$v"
+          $zip = 'CaptureFlow-Setup.zip'
+          Compress-Archive -Path CaptureFlow.exe,Install.cmd,Remove.cmd,README.md -DestinationPath $zip
+          foreach ($file in @('CaptureFlow.exe',$zip)) {
+            (Get-FileHash $file -Algorithm SHA256).Hash | Set-Content "$file.sha256" -Encoding ascii
+          }
+          gh release create $tag $zip "$zip.sha256" CaptureFlow.exe CaptureFlow.exe.sha256 --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --title "CaptureFlow $v · Windows x64" --prerelease --latest=false --notes 'CaptureFlow-Setup.zip 압축을 풀고 Install.cmd를 실행하세요. AltTabFlow와 별개로 설치됩니다. Win+Shift+S 한 번은 캡처, 두 번은 무음 MP4 녹화입니다.'
+          if ($LASTEXITCODE -ne 0) { throw 'Release failed' }
+          gh release view $tag --repo "$env:GITHUB_REPOSITORY" --json url,assets,isPrerelease
+          if ($LASTEXITCODE -ne 0) { throw 'Release verification failed' }

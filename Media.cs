@@ -51,20 +51,31 @@ class Recorder {
         if(!job.CanTranscode)throw new Exception(job.FailureReason.ToString());
         await job.TranscodeAsync();
         if(error!=null)throw error;
-        if(count==0||stream.Size==0)throw new Exception("영상 프레임이 없습니다.");
+        if(count==0||stream.Size<256)throw new Exception("영상 프레임이 없습니다.");
     }
     public static byte[] Pixels(Bitmap b,PixelFormat format){
         var d=b.LockBits(new Rectangle(Point.Empty,b.Size),ImageLockMode.ReadOnly,format);
         try{var bytes=new byte[b.Width*b.Height*4];Marshal.Copy(d.Scan0,bytes,0,bytes.Length);return bytes;}
         finally{b.UnlockBits(d);}
     }
-    public static async Task<string> Scan(Bitmap b){
+    public static async Task<(string text,List<Rectangle> boxes)> Scan(Bitmap b){
         var engine=OcrEngine.TryCreateFromUserProfileLanguages();
         if(engine==null)throw new Exception("Windows 설정에서 한국어 또는 영어 OCR 언어 팩을 설치하세요.");
         double scale=Math.Min(1,(double)OcrEngine.MaxImageDimension/Math.Max(b.Width,b.Height));
         using var scaled=new Bitmap(b,Math.Max(1,(int)(b.Width*scale)),Math.Max(1,(int)(b.Height*scale)));
         using var input=SoftwareBitmap.CreateCopyFromBuffer(Pixels(scaled,PixelFormat.Format32bppArgb).AsBuffer(),BitmapPixelFormat.Bgra8,scaled.Width,scaled.Height,BitmapAlphaMode.Ignore);
         var result=await engine.RecognizeAsync(input);
-        return string.Join(Environment.NewLine,result.Lines.Select(x=>x.Text));
+        var boxes=new List<Rectangle>();
+        foreach(var line in result.Lines){
+            if(!System.Text.RegularExpressions.Regex.IsMatch(line.Text,@"@|(?:\+?\d[\d\-\s().]{6,}\d)"))continue;
+            var r=Rectangle.Empty;
+            foreach(var word in line.Words){
+                var bnd=word.BoundingRect;
+                var part=Rectangle.FromLTRB((int)(bnd.X/scale),(int)(bnd.Y/scale),(int)Math.Ceiling(bnd.Right/scale),(int)Math.Ceiling(bnd.Bottom/scale));
+                r=r.IsEmpty?part:Rectangle.Union(r,part);
+            }
+            if(!r.IsEmpty){r.Inflate(3,3);boxes.Add(Rectangle.Intersect(r,new Rectangle(Point.Empty,b.Size)));}
+        }
+        return (string.Join(Environment.NewLine,result.Lines.Select(x=>x.Text)),boxes);
     }
 }

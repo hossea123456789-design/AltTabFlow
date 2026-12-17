@@ -155,6 +155,7 @@ class App:ApplicationContext {
         recorder=new Recorder();tray.Text="● 녹화 중 · Win + Shift + S 종료";tray.Icon=SystemIcons.Warning;
         try{
             await Task.Delay(220);
+            using var indicator=new RecordingBar(region,recorder);indicator.Show();
             var file=Opt.Next(".mp4");
             await recorder.Run(region,file);
             if(Opt.Notify)Notice("녹화 완료   ·   재생",null,()=>Launch(file));
