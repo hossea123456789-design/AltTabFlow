@@ -7,5 +7,4 @@ static class Geo {
     public static bool Test() {
         return Box(new Point(30,20),new Point(-10,3))==new Rectangle(-10,3,40,17);
     }
-    static int Main(){return Test()?0:1;}
 }
