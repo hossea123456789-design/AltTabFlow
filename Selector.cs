@@ -20,8 +20,9 @@ class Selector:Form {
     public Bitmap Result;
     public Rectangle Area {get;private set;}
     protected override Size DefaultMaximumSize=>new Size(65535,65535);
-    public bool AllowVideo {get;set;}=true;
-    public Selector(bool video){
+    readonly bool AllowVideo;
+    public Selector(bool video,bool allowVideo=true){
+        AllowVideo=allowVideo;
         FormBorderStyle=FormBorderStyle.None;StartPosition=FormStartPosition.Manual;
         TopMost=true;ShowInTaskbar=false;SetStyle(ControlStyles.Opaque|ControlStyles.AllPaintingInWmPaint,true);KeyPreview=true;Cursor=Cursors.Cross;
         desktop=new Bitmap(screen.Width,screen.Height,PixelFormat.Format32bppRgb);

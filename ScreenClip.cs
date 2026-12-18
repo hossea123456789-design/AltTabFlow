@@ -83,7 +83,7 @@ partial class App {
     // Keep this invocation interactive and independent of the other instance.
     static int StandaloneClip(){
         Opt=Options.Load();
-        using var sel=new Selector(false){AllowVideo=false};
+        using var sel=new Selector(false,allowVideo:false);
         sel.ShowDialog();
         using var image=sel.Result;
         if(image!=null)Copy(image);
