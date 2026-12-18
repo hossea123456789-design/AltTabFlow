@@ -11,7 +11,7 @@ class RecordingBar:Form {
     }
     public RecordingBar(Rectangle area,Recorder recorder){
         FormBorderStyle=FormBorderStyle.None;TopMost=true;ShowInTaskbar=false;
-        BackColor=Color.FromArgb(32,40,55);ForeColor=Color.White;
+        BackColor=FlowUI.Panel;ForeColor=Color.White;
         StartPosition=FormStartPosition.Manual;ClientSize=new Size(378,48);Padding=new Padding(5);
         var screen=Screen.FromRectangle(area).WorkingArea;
         int x=Math.Clamp(area.Left+(area.Width-Width)/2,screen.Left,Math.Max(screen.Left,screen.Right-Width));
@@ -20,9 +20,9 @@ class RecordingBar:Form {
         if(y+Height>screen.Bottom)y=screen.Top+12;
         Location=new Point(x,y);
         var label=new Label{Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleCenter,Text="녹화 준비 중…"};
-        var stop=new Button{Dock=DockStyle.Right,Width=86,BackColor=Color.Firebrick,ForeColor=Color.White,FlatStyle=FlatStyle.Flat,Text="■ 종료"};
+        var stop=new FlowAction{Dock=DockStyle.Right,Width=86,BackColor=FlowUI.Red,ForeColor=Color.White,FlatStyle=FlatStyle.Flat,Text="■ 종료"};
         stop.Click+=(_,_)=>{recorder.Stop();stop.Enabled=false;stop.Text="종료 중";};
-        var discard=new Button{Dock=DockStyle.Right,Width=62,FlatStyle=FlatStyle.Flat,Text="폐기"};
+        var discard=new FlowAction{Dock=DockStyle.Right,Width=62,FlatStyle=FlatStyle.Flat,Text="폐기"};
         discard.Click+=(_,_)=>{recorder.Cancel();Close();};
         Controls.Add(label);Controls.Add(discard);Controls.Add(stop);
         timer.Tick+=(_,_)=>{
@@ -61,14 +61,15 @@ sealed class RecordFrame:IDisposable {
     public void Dispose(){foreach(var edge in edges)edge.Dispose();}
     public static bool Confirm(Rectangle r,Recorder recorder){
         using var f=new Form{Text="녹화 영역 확인",FormBorderStyle=FormBorderStyle.FixedToolWindow,StartPosition=FormStartPosition.Manual,TopMost=true,BackColor=Color.White,ClientSize=new Size(470,145)};
+        FlowUI.Style(f);
         var screen=Screen.FromRectangle(r).WorkingArea;
         f.Location=new Point(Math.Clamp(r.X+(r.Width-f.Width)/2,screen.Left,Math.Max(screen.Left,screen.Right-f.Width)),
             Math.Clamp(r.Top-f.Height-10>=screen.Top?r.Top-f.Height-10:r.Bottom+10,screen.Top,Math.Max(screen.Top,screen.Bottom-f.Height)));
-        f.Controls.Add(new Label{Text=$"{r.Width} × {r.Height} px    빨간 테두리 안쪽을 녹화합니다.",AutoSize=true,Location=new Point(20,14)});
-        var pc=new CheckBox{Text="PC 소리",AutoSize=true,Location=new Point(20,53)};
-        var mic=new CheckBox{Text="마이크",AutoSize=true,Location=new Point(170,53)};
-        var cancel=new Button{Text="취소  Esc",Bounds=new Rectangle(178,92,116,38),DialogResult=DialogResult.Cancel,FlatStyle=FlatStyle.Flat};
-        var start=new Button{Text="●  녹화 시작",Bounds=new Rectangle(308,92,142,38),DialogResult=DialogResult.OK,BackColor=Color.Firebrick,ForeColor=Color.White,FlatStyle=FlatStyle.Flat};
+        f.Controls.Add(new Label{ForeColor=FlowUI.Red,Text=$"{r.Width} × {r.Height} px      빨간 테두리 안쪽을 녹화합니다.",AutoSize=true,Location=new Point(20,14)});
+        var pc=new FlowToggle{Text="PC 소리",Bounds=new Rectangle(20,46,192,32)};
+        var mic=new FlowToggle{Text="마이크",Bounds=new Rectangle(250,46,200,32)};
+        var cancel=new FlowAction{Text="취소  Esc",Bounds=new Rectangle(178,92,116,38),DialogResult=DialogResult.Cancel,FlatStyle=FlatStyle.Flat};
+        var start=new FlowAction{Text="●  녹화 시작",Bounds=new Rectangle(308,92,142,38),DialogResult=DialogResult.OK,BackColor=FlowUI.Red,ForeColor=Color.White,FlatStyle=FlatStyle.Flat};
         f.Controls.AddRange([pc,mic,cancel,start]);f.CancelButton=cancel;f.AcceptButton=start;
         if(f.ShowDialog()!=DialogResult.OK)return false;
         recorder.SystemSound=pc.Checked;recorder.Microphone=mic.Checked;

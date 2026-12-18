@@ -8,10 +8,12 @@
     <PublishSingleFile>true</PublishSingleFile>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
-    <Version>0.1.3</Version>
+    <Version>0.1.4</Version>
+    <ApplicationIcon>CaptureFlow.ico</ApplicationIcon>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="CaptureFlow.ico" LogicalName="CaptureFlow.ico" />
     <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
     <EmbeddedResource Include="Remove.cmd" LogicalName="CaptureFlow.Remove.cmd" />
   </ItemGroup>

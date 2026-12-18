@@ -38,6 +38,21 @@ static class AuditEntry {
         Pump();
     }
     static void EditorTests(){
+        Trial("toolbar",()=>{
+            using var e=Open();
+            var row=Read<ToolStrip>(e,"bar");
+            Check("icon-sizes",FlowUI.Small.Width==16&&e.Icon.Width==32&&FlowUI.Large.Width==64);
+            foreach(int w in new[]{540,760,960,1280}){
+                e.Width=w;Pump();
+                var fixedItems=row.Items.Cast<ToolStripItem>().Where(i=>i.Text is "복사" or "저장" or "더 보기").ToArray();
+                Check("toolbar-pinned-"+w,fixedItems.Length==3&&fixedItems.All(i=>i.Placement==ToolStripItemPlacement.Main&&row.ClientRectangle.Contains(i.Bounds)));
+                using var view=new Bitmap(row.Width,row.Height);
+                row.DrawToBitmap(view,row.ClientRectangle);
+                var copy=fixedItems.Single(i=>i.Text=="복사").Bounds;
+                Check("copy-accent-"+w,Enumerable.Range(copy.Left+2,copy.Width-4).Any(x=>view.GetPixel(x,copy.Top+copy.Height/2).G>185));
+                Check("toolbar-spacing-"+w,!fixedItems.Any(a=>fixedItems.Any(b=>a!=b&&a.Bounds.IntersectsWith(b.Bounds))));
+            }
+        });
         Trial("esc",()=>{
             using var below=Open();using var e=Open();
             Key(e,Keys.S);Key(e,Keys.Escape);Pump();
@@ -163,10 +178,15 @@ static class AuditEntry {
             Call(app,"Receive",Blue());Pump();
             var editor=Application.OpenForms.OfType<Editor>().Single();
             Key(editor,Keys.Escape);Pump();
-            Check("esc-no-file-or-copy",!Directory.EnumerateFiles(App.Opt.Folder).Any()&&Clipboard.GetText()=="no-copy");
+            using(var original=Clipboard.GetImage() as Bitmap)
+                Check("auto-copy-esc-no-file",!Directory.EnumerateFiles(App.Opt.Folder).Any()&&original?.Size==new Size(200,100)&&original.GetPixel(30,30).ToArgb()==Color.Blue.ToArgb());
+            Clipboard.SetText("reset");
             Call(app,"Receive",Blue());Pump();
             editor=Application.OpenForms.OfType<Editor>().Single();
+            Check("auto-copy-before-edit",Clipboard.ContainsImage()&&Directory.GetFiles(App.Opt.Folder).Length==0);
+            Key(editor,Keys.B);Mouse(editor,"Begin",10,10);Mouse(editor,"End",100,80);
             Key(editor,Keys.Control|Keys.C);Pump();
+            using(var edited=Clipboard.GetImage() as Bitmap)Check("explicit-copy-replaces-original",edited?.GetPixel(50,40).R>170);
             Check("copy-one-file",Directory.GetFiles(App.Opt.Folder,"*.png").Length==1);
             editor.Close();
             var draft=Drafts.New(".mp4");File.WriteAllText(draft,"test");Drafts.Cleanup();
@@ -181,7 +201,8 @@ static class AuditEntry {
             Pump();
             var edit=Application.OpenForms.OfType<Editor>().FirstOrDefault();
             Check("click-preview",edit?.Visible==true);edit?.Close();
-            App.Opt.Notify=false;Call(app,"Receive",Blue());Pump();
+            Clipboard.SetText("silent");App.Opt.Notify=false;Call(app,"Receive",Blue());Pump();
+            Check("silent-clipboard",Clipboard.ContainsImage());
             Check("silent",Read<Form>(app,"toast")==null&&!Application.OpenForms.OfType<Editor>().Any());
         });
         Trial("new-capture",()=>{
@@ -219,6 +240,9 @@ static class AuditEntry {
         Trial("config-window",()=>{
             app.Settings();Pump();
             var f=Read<Form>(app,"settings");
+            var cards=f.Controls.OfType<Panel>().SelectMany(p=>p.Controls.OfType<FlowCard>()).ToArray();
+            Check("settings-groups",cards.Length==4&&cards.All(p=>p.Controls.Cast<Control>().All(c=>p.ClientRectangle.Contains(c.Bounds))));
+            Check("settings-buttons",f.Controls.OfType<Panel>().SelectMany(p=>p.Controls.OfType<FlowAction>()).Count(c=>c.Parent.ClientRectangle.Contains(c.Bounds))==2);
 
             Call(f,"ProcessDialogKey",Keys.Escape);Pump();
             Check("escape-settings",f.IsDisposed);f.Close();

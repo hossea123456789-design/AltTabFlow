@@ -16,7 +16,7 @@ class Selector:Form {
     bool drag;
     int mode;
     List<Point> path=new();
-    FlowLayoutPanel tools=new(){AutoSize=true,BackColor=Color.FromArgb(28,36,54),Padding=new Padding(6),WrapContents=false};
+    FlowLayoutPanel tools=new(){AutoSize=true,BackColor=FlowUI.Panel,Padding=new Padding(6),WrapContents=false};
     public Bitmap Result;
     public Rectangle Area {get;private set;}
     protected override Size DefaultMaximumSize=>new Size(65535,65535);
@@ -32,7 +32,7 @@ class Selector:Form {
         Controls.Add(tools);
         foreach(string name in new[]{"영역   1","창   2","전체   3","자유형   4","●  녹화   5","닫기   Esc"}){
             int id=tools.Controls.Count;
-            var b=new Button{Text=name,Padding=new Padding(8,4,8,4),Margin=new Padding(2),AutoSize=true,Height=36,FlatStyle=FlatStyle.Flat,Cursor=Cursors.Hand,ForeColor=Color.White};
+            var b=new FlowAction{Text=name,Margin=new Padding(2),AutoSize=false,Size=new Size(96*DeviceDpi/96,38*DeviceDpi/96),FlatStyle=FlatStyle.Flat,Cursor=Cursors.Hand,ForeColor=Color.White};
             b.FlatAppearance.BorderSize=0;b.Click+=(_,_)=>SelectMode(id);tools.Controls.Add(b);
         }
         Shown+=(_,_)=>{
@@ -46,7 +46,7 @@ class Selector:Form {
     void SelectMode(int i){
         if(i==5){Close();return;}
         mode=i;box=Rectangle.Empty;path.Clear();
-        for(int j=0;j<6;j++)tools.Controls[j].BackColor=i==j?(i==4?Color.Firebrick:App.Accent):tools.BackColor;
+        for(int j=0;j<6;j++)tools.Controls[j].BackColor=i==j?(i==4?FlowUI.Red:FlowUI.Mint):tools.BackColor;
         if(i==2)Finish(new Rectangle(Point.Empty,screen.Size));
         else Invalidate();
     }
@@ -129,7 +129,7 @@ class Selector:Form {
             if(r.Width>0&&r.Height>0)g.DrawImage(source,r,r,GraphicsUnit.Pixel);
         }
         if(box.Width<=0||box.Height<=0){Blit(dim,e.ClipRectangle);return;}
-        using var pen=new Pen(mode==4?Color.OrangeRed:Color.FromArgb(65,218,216),2);
+        using var pen=new Pen(mode==4?FlowUI.Red:FlowUI.Mint,2);
         if(mode==3&&path.Count>=3){
             using var shape=new GraphicsPath();shape.AddPolygon(path.ToArray());
             var state=g.Save();g.SetClip(shape,CombineMode.Exclude);Blit(dim,ClientRectangle);g.Restore(state);
@@ -144,7 +144,7 @@ class Selector:Form {
             g.DrawRectangle(pen,box);
         }
         var badge=Badge(box);
-        using var bg=new SolidBrush(Color.FromArgb(22,31,49));
+        using var bg=new SolidBrush(FlowUI.Panel);
         g.FillRectangle(bg,badge);
         TextRenderer.DrawText(g,(mode==4?"REC  ":"")+box.Width+" × "+box.Height,Font,badge,Color.White,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter);
     }

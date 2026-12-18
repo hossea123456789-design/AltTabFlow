@@ -1,12 +1,16 @@
-# CaptureFlow 0.1.3
+# CaptureFlow 0.1.4
 
 Windows 10 2004 이상 또는 Windows 11 x64용 캡처·편집·녹화 도구입니다. AltTabFlow와 별도 프로그램이며 동시에 사용할 수 있습니다.
 
-[설치 ZIP](https://github.com/hossea123456789-design/AltTabFlow/releases/download/captureflow-v0.1.3/CaptureFlow-Setup.zip) · [배포 기록](https://github.com/hossea123456789-design/AltTabFlow/releases/tag/captureflow-v0.1.3) · [소스](https://github.com/hossea123456789-design/AltTabFlow/tree/captureflow)
+[설치 ZIP](https://github.com/hossea123456789-design/AltTabFlow/releases/download/captureflow-v0.1.4/CaptureFlow-Setup.zip) · [배포 기록](https://github.com/hossea123456789-design/AltTabFlow/releases/tag/captureflow-v0.1.4) · [소스](https://github.com/hossea123456789-design/AltTabFlow/tree/captureflow)
 
-## 0.1.3 변경 사항
+## 0.1.4 변경 사항
 
-- 선택 후 자동 저장과 자동 복사를 중단했습니다. Esc로 닫으면 파일과 클립보드를 변경하지 않습니다. 설정의 기존 자동 저장 옵션은 이제 직접 이미지 복사에 성공할 때 편집본을 저장합니다. 끄면 복사만 합니다.
+- 전용 아이콘을 실행 파일, 작업 표시줄과 트레이에 적용했습니다. 설정, 편집, 영역 선택, 녹화와 텍스트 인식 창에서 같은 색상과 버튼을 사용합니다.
+
+- 캡처 영역을 확정하면 원본을 클립보드에 즉시 복사합니다. 이때 파일은 생성하지 않습니다. 영역 선택 중 Esc로 취소하면 기존 클립보드를 유지합니다. 편집기를 Esc로 닫아도 이미 복사한 원본은 유지됩니다.
+- 편집기의 복사 버튼 또는 Ctrl+C로 편집 내용을 다시 복사합니다. 설정에서 직접 복사할 때 편집본도 파일로 저장할지 선택할 수 있습니다. Ctrl+S는 별도로 저장합니다.
+- 상단 한 줄의 도구에 마우스를 올리면 기능과 단축키가 나옵니다. 실행 취소, 다시 실행, 배율 조정은 하단에 있습니다. 더 보기(…)에서 열기, Windows 텍스트, 공유, 인쇄와 설정을 사용할 수 있습니다.
 - Windows 텍스트(Shift+F)는 편집본을 Windows 캡처 도구로 엽니다. 그 창에서 텍스트 작업을 선택하세요. 임시 PNG는 2분 후 삭제를 시도합니다. F는 앱 안에서 설치된 한국어 OCR을 우선 사용합니다.
 - 선택할 때 배경을 재사용하고 바뀐 부분을 갱신합니다. 게임에서 단축키가 충돌하면 트레이의 단축키 다시 연결 또는 Ctrl+Shift+F11을 사용하세요. 설정에서 보조키 등록 상태를 확인할 수 있습니다.
 - 녹화 전에 PC 소리와 마이크를 선택합니다. 둘 다 기본 해제됩니다. PC 소리에는 다른 앱의 소리도 포함됩니다. 마이크는 Windows 접근 권한이 필요합니다.

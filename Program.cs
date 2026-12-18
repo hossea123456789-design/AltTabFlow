@@ -194,7 +194,7 @@ class App:ApplicationContext {
     }
     App(){
         _=dispatch.Handle;
-        var menu=new ContextMenuStrip();
+        var menu=FlowUI.Menu();
         void Item(string t,Action a)=>menu.Items.Add(t,null,(_,_)=>Safe(a));
         Item("새 캡처    Win + Shift + S",()=>Start(false));
         Item("단축키 다시 연결",RefreshShortcut);
@@ -212,7 +212,7 @@ class App:ApplicationContext {
         Item("설정",Settings);
         Item("업데이트 확인",async ()=>await Updates.Check(true));
         Item("종료",()=>Quit(false));
-        tray.Icon=SystemIcons.Application;tray.Text="CaptureFlow  "+Version;
+        tray.Icon=FlowUI.Small;tray.Text="CaptureFlow  "+Version;
         tray.ContextMenuStrip=menu;tray.DoubleClick+=(_,_)=>Settings();tray.Visible=true;
         StartShortcut();
         if(alternate)Item("게임 캡처    Ctrl + Shift + F11",()=>Start(false));
@@ -278,28 +278,30 @@ class App:ApplicationContext {
                 file=Drafts.New(".mp4");
                 await recorder.Run(region,file);
             }
-            tray.Text="CaptureFlow  "+Version;tray.Icon=SystemIcons.Application;
+            tray.Text="CaptureFlow  "+Version;tray.Icon=FlowUI.Small;
             if(!recorder.Discard)Drafts.Review(file);
         }catch(OperationCanceledException) when(recorder.Stopped){}
         catch(Exception e){Warn("녹화 실패 · "+e.Message);}
         finally{
             if(file!=null)Drafts.Delete(file);
-            recorder=null;tray.Text="CaptureFlow  "+Version;tray.Icon=SystemIcons.Application;
+            recorder=null;tray.Text="CaptureFlow  "+Version;tray.Icon=FlowUI.Small;
         }
     }
     void Receive(Bitmap b){
         toast?.Close();
         last?.Dispose();last=b;
-        if(Opt.Direct)Recent();
-        else if(Opt.Notify)Notice("편집하려면 클릭   ·   아직 저장되지 않음",b,Recent);
+        // Automatic clipboard copy never enters the editor's explicit save-on-copy path.
+        bool copied=Copy(b);
+        if(Opt.Direct||!copied)Recent();
+        else if(Opt.Notify)Notice("원본 복사 완료   ·   클릭하여 편집",b,Recent);
     }
     void Notice(string text,Bitmap preview,Action click){
         toast?.Close();
-        var box=new Popup{FormBorderStyle=FormBorderStyle.None,ShowInTaskbar=false,TopMost=true,BackColor=Color.FromArgb(25,36,54),ForeColor=Color.White,StartPosition=FormStartPosition.Manual,Size=new Size(340,preview==null?64:190),Padding=new Padding(8),Cursor=Cursors.Hand};
+        var box=new Popup{FormBorderStyle=FormBorderStyle.None,ShowInTaskbar=false,TopMost=true,BackColor=FlowUI.Panel,ForeColor=Color.White,StartPosition=FormStartPosition.Manual,Size=new Size(340,preview==null?64:190),Padding=new Padding(8),Cursor=Cursors.Hand};
         toast=box;
         var r=Screen.FromPoint(Cursor.Position).WorkingArea;
         box.Location=new Point(r.Right-box.Width-16,r.Bottom-box.Height-16);
-        var label=new Label{Text=text,Dock=DockStyle.Bottom,Height=44,TextAlign=ContentAlignment.MiddleCenter};
+        var label=new Label{Text=text,ForeColor=FlowUI.Mint,Dock=DockStyle.Bottom,Height=44,TextAlign=ContentAlignment.MiddleCenter};
         var image=new PictureBox{Dock=DockStyle.Fill,Image=preview,SizeMode=PictureBoxSizeMode.Zoom};
         box.Controls.Add(image);box.Controls.Add(label);
         foreach(Control c in box.Controls)c.Click+=(_,_)=>{box.Close();Safe(click);};
@@ -314,29 +316,55 @@ class App:ApplicationContext {
     }
     public void Settings(){
         if(settings!=null){settings.Activate();return;}
-        var f=settings=new Form{Text="CaptureFlow   /   설정     "+Version,StartPosition=FormStartPosition.CenterScreen,ClientSize=new Size(510,515),FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,BackColor=Color.FromArgb(245,248,252),ForeColor=Color.FromArgb(28,40,64),AutoScaleMode=AutoScaleMode.Dpi};
+        var f=settings=new Form{Text="CaptureFlow   ·   설정",StartPosition=FormStartPosition.CenterScreen,ClientSize=new Size(734,534),FormBorderStyle=FormBorderStyle.Sizable,MaximizeBox=true,AutoScaleMode=AutoScaleMode.Dpi,AutoScaleDimensions=new SizeF(96,96)};
+        FlowUI.Style(f);
         f.FormClosed+=(_,_)=>settings=null;
-        T Add<T>(T c,int x,int y,int w,int h=32) where T:Control{if(c is Button btn){btn.FlatStyle=FlatStyle.Flat;btn.FlatAppearance.BorderSize=0;btn.Cursor=Cursors.Hand;if(btn.BackColor!=Accent)btn.BackColor=Color.FromArgb(225,233,246);}
-            c.SetBounds(x,y,w,h);f.Controls.Add(c);return c;}
-        CheckBox Flag(string s,int y,bool on)=>Add(new CheckBox{Text=s,Checked=on},24,y,465);
-        Add(new Label{Text="Win + Shift + S    한 번 캡처  /  두 번 녹화",ForeColor=Accent,Font=new Font(f.Font,FontStyle.Bold)},24,20,465);
-        var direct=Flag("캡처 직후 편집기 열기",61,Opt.Direct);
-        var notify=Flag("바로 편집이 꺼져 있을 때 미리보기 표시",97,Opt.Notify);
-        var close=Flag("편집기에서 Ctrl+C로 복사에 성공하면 창 닫기",133,Opt.CloseCopy);
-        var save=Flag("이미지 복사에 성공하면 편집본도 파일로 저장",169,Opt.AutoSave);
-        var folder=Add(new TextBox{Text=Opt.Folder},24,211,360);
-        Add(new Button{Text="경로 선택"},390,208,96).Click+=(_,_)=>{using var d=new FolderBrowserDialog{SelectedPath=folder.Text};if(d.ShowDialog()==DialogResult.OK)folder.Text=d.SelectedPath;};
-        var fmt=Add(new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList},24,256,98);fmt.Items.AddRange(["PNG","JPG"]);fmt.SelectedIndex=Opt.Jpg?1:0;
-        Add(new Label{Text="두 번 입력 간격 (ms)"},154,259,180);
-        var delay=Add(new NumericUpDown{Minimum=200,Maximum=1200,Increment=50,Value=Math.Clamp(Opt.Interval,200,1200)},348,256,138);
+        var foot=new Panel{Dock=DockStyle.Bottom,Width=f.ClientSize.Width,Height=68,BackColor=FlowUI.Panel};
+        var body=new Panel{Dock=DockStyle.Fill,AutoScroll=true};
+        f.Controls.Add(body);f.Controls.Add(foot);
+        T Put<T>(Control parent,T c,int x,int y,int w,int h) where T:Control{
+            c.SetBounds(x,y,w,h);parent.Controls.Add(c);return c;
+        }
+        Label Note(Control parent,string text,int x,int y,int w,int h,Color color,int size=10,bool bold=false)=>
+            Put(parent,new Label{Text=text,ForeColor=color,Font=new Font("Malgun Gothic",size,bold?FontStyle.Bold:FontStyle.Regular),TextAlign=ContentAlignment.MiddleLeft},x,y,w,h);
+        FlowCard Card(int x,int y,int w,int h,string title){
+            var card=Put(body,new FlowCard(),x,y,w,h);
+            Note(card,title,18,9,w-36,29,FlowUI.Mint,10,true);return card;
+        }
+        FlowToggle Flag(Control parent,string title,int y,bool on)=>Put(parent,new FlowToggle{Text=title,Checked=on},18,y,parent.Width-36,34);
+        var brand=Put(body,new PictureBox{Image=FlowUI.Large.ToBitmap(),SizeMode=PictureBoxSizeMode.Zoom},22,21,48,48);
+        brand.Disposed+=(_,_)=>brand.Image?.Dispose();
+        Note(body,"CaptureFlow",80,20,218,32,FlowUI.Ink,16,true);
+        Note(body,"버전 "+Version,82,52,170,20,FlowUI.Muted,9);
+        var quick=Card(20,88,226,208,"단축키");
+        Note(quick,"Win + Shift + S",18,46,190,24,FlowUI.Ink,12,true);
+        Note(quick,"한 번은 캡처, 두 번은 녹화",18,73,200,24,FlowUI.Muted,9);
+        Note(quick,"Ctrl + Shift + F11",18,115,198,26,FlowUI.Ink,12,true);
+        Note(quick,alternate?"게임용 보조 단축키":"등록 실패 · 다른 앱과 충돌",18,143,200,23,alternate?FlowUI.Muted:FlowUI.Red,9);
+        Note(quick,"녹화 중 한 번 누르면 종료",18,171,200,24,FlowUI.Muted,9);
+        var sys=Card(20,310,226,134,"시스템");
         const string run=@"Software\Microsoft\Windows\CurrentVersion\Run";
         using var key=Registry.CurrentUser.OpenSubKey(run);
-        var startup=Flag("Windows 로그인 시 실행",300,key?.GetValue("CaptureFlow")!=null);
-        var update=Flag("GitHub 자동 업데이트  (편집·녹화 중에는 보류)",336,Opt.Update);
-        Add(new Label{Text=(alternate?"게임 캡처   Ctrl + Shift + F11":"Ctrl + Shift + F11 등록 실패 · 다른 앱과 충돌 가능")+"\n녹화 중에는 같은 단축키를 한 번 누르면 종료됩니다.",ForeColor=Color.DimGray},24,384,465,62);
-        var cancel=Add(new Button{Text="취소",DialogResult=DialogResult.Cancel},250,453,100,40);
+        var startup=Flag(sys,"로그인 시 실행",44,key?.GetValue("CaptureFlow")!=null);
+        var update=Flag(sys,"자동 업데이트",83,Opt.Update);
+        var edit=Card(260,88,450,191,"캡처 및 편집");
+        var direct=Flag(edit,"캡처 직후 편집기 열기",41,Opt.Direct);
+        var notify=Flag(edit,"편집기를 열지 않을 때 미리보기 표시",76,Opt.Notify);
+        notify.Enabled=!direct.Checked;direct.CheckedChanged+=(_,_)=>notify.Enabled=!direct.Checked;
+        var close=Flag(edit,"Ctrl+C로 복사하면 편집기 닫기",111,Opt.CloseCopy);
+        var save=Flag(edit,"직접 복사할 때 편집본도 파일로 저장",146,Opt.AutoSave);
+        var files=Card(260,293,450,151,"저장 위치와 녹화");
+        var folder=Put(files,new TextBox{Text=Opt.Folder,BackColor=FlowUI.High,ForeColor=FlowUI.Ink,BorderStyle=BorderStyle.FixedSingle,AccessibleName="저장 폴더"},18,50,320,30);
+        Put(files,new FlowAction{Text="찾아보기"},348,45,84,36).Click+=(_,_)=>{using var d=new FolderBrowserDialog{SelectedPath=folder.Text};if(d.ShowDialog(f)==DialogResult.OK)folder.Text=d.SelectedPath;};
+        var fmt=Put(files,new ComboBox{AccessibleName="이미지 형식",BackColor=FlowUI.High,ForeColor=FlowUI.Ink,FlatStyle=FlatStyle.Flat,DropDownStyle=ComboBoxStyle.DropDownList},18,101,92,30);fmt.Items.AddRange(["PNG","JPG"]);fmt.SelectedIndex=Opt.Jpg?1:0;
+        Note(files,"두 번 누르는 간격 (ms)",145,97,185,32,FlowUI.Muted);
+        var delay=Put(files,new NumericUpDown{AccessibleName="녹화 단축키 간격",BackColor=FlowUI.High,ForeColor=FlowUI.Ink,Minimum=200,Maximum=1200,Increment=50,Value=Math.Clamp(Opt.Interval,200,1200)},338,101,94,30);
+        Note(body,"캡처한 원본은 클립보드에만 자동 복사됩니다.",270,28,440,34,FlowUI.Muted);
+        var cancel=Put(foot,new FlowAction{Text="취소",DialogResult=DialogResult.Cancel},foot.Width-244,14,94,40);
         cancel.Click+=(_,_)=>f.Close();f.CancelButton=cancel;
-        var apply=Add(new Button{Text="저장",BackColor=Accent,ForeColor=Color.White,FlatStyle=FlatStyle.Flat},360,453,126,40);
+        var apply=Put(foot,new FlowAction{Text="설정 저장",BackColor=FlowUI.Mint},foot.Width-138,14,116,40);
+        apply.Anchor=cancel.Anchor=AnchorStyles.Right|AnchorStyles.Top;
+        f.MinimumSize=new Size(480,350);
         apply.Click+=(_,_)=>Safe(()=>{
             if(!Path.IsPathFullyQualified(folder.Text))throw new Exception("저장할 전체 경로를 입력하세요.");
             Directory.CreateDirectory(folder.Text);
