@@ -10,6 +10,8 @@ jobs:
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - shell: cmd
         run: build.cmd
       - shell: pwsh
@@ -17,6 +19,9 @@ jobs:
           $env:CF_VIDEO_TEST = "1"
           $test = Start-Process ./CaptureFlow.exe -ArgumentList '--test' -PassThru -Wait
           if ($test.ExitCode -ne 0) { Get-Content "$env:TEMP/CaptureFlow-error-$($test.Id).log"; throw "Self-test failed" }
+      - name: Exercise install and removal on a disposable Windows machine
+        shell: pwsh
+        run: ./qa/CheckPackage.ps1
       - uses: actions/upload-artifact@v4
         with:
           name: CaptureFlow
@@ -25,9 +30,26 @@ jobs:
             Install.cmd
             README.md
             Remove.cmd
+  desktop:
+    runs-on: windows-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build test entry point against application files
+        shell: pwsh
+        run: |
+          Copy-Item qa/AuditEntry.cs.test AuditEntry.cs
+          dotnet build CaptureFlow.csproj -c Release -o qa-bin -p:StartupObject=AuditEntry -p:OutputType=Exe -p:PublishSingleFile=false -p:SelfContained=false
+      - name: Check editor, clipboard, shortcut, recording and settings
+        shell: pwsh
+        run: |
+          & ./qa-bin/CaptureFlow.exe
+          if ($LASTEXITCODE) { throw "Review QA results above" }
   release:
-    if: startsWith(github.event.head_commit.message, 'Release CaptureFlow ')
-    needs: build
+    if: github.ref == 'refs/heads/captureflow' && startsWith(github.event.head_commit.message, 'Release CaptureFlow ')
+    needs: [build, desktop]
     runs-on: windows-latest
     permissions:
       contents: write
@@ -46,7 +68,24 @@ jobs:
           foreach ($file in @('CaptureFlow.exe',$zip)) {
             (Get-FileHash $file -Algorithm SHA256).Hash | Set-Content "$file.sha256" -Encoding ascii
           }
-          gh release create $tag $zip "$zip.sha256" CaptureFlow.exe CaptureFlow.exe.sha256 --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --title "CaptureFlow $v · Windows x64" --prerelease --latest=false --notes 'CaptureFlow-Setup.zip 압축을 풀고 Install.cmd를 실행하세요. AltTabFlow와 별개로 설치됩니다. Win+Shift+S 한 번은 캡처, 두 번은 무음 MP4 녹화입니다.'
+          gh release create $tag $zip "$zip.sha256" CaptureFlow.exe CaptureFlow.exe.sha256 --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --title "CaptureFlow $v · Windows x64" --prerelease --latest=false --notes 'CaptureFlow-Setup.zip 압축을 풀고 Install.cmd를 실행하세요. AltTabFlow와 별개로 설치됩니다. Esc로 현재 창을 닫을 수 있습니다. 편집기에서 Esc는 미저장 변경을 버립니다. 그리는 중 Ctrl+C 가림 누락, 저장 실패 시 파일 손상, 녹화 준비 중 중단, 설정 복구, 프로그램 삭제 오류를 수정했습니다.'
           if ($LASTEXITCODE -ne 0) { throw 'Release failed' }
           gh release view $tag --repo "$env:GITHUB_REPOSITORY" --json url,assets,isPrerelease
           if ($LASTEXITCODE -ne 0) { throw 'Release verification failed' }
+  verify-upgrade:
+    needs: release
+    if: startsWith(github.event.head_commit.message, 'Release CaptureFlow 0.1.1 ')
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: CaptureFlow
+          path: verified-build
+      - name: Test public ZIP and automatic replacement on a clean machine
+        working-directory: verified-build
+        shell: pwsh
+        run: ../qa/VerifyUpgrade.ps1
