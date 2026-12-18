@@ -1,8 +1,14 @@
-# CaptureFlow 0.1.1
+# CaptureFlow 0.1.2
 
 Windows 10 2004 이상 또는 Windows 11 x64용 캡처·편집·녹화 도구입니다. AltTabFlow와 별도 프로그램이며 동시에 사용할 수 있습니다.
 
-[설치 ZIP](https://github.com/hossea123456789-design/AltTabFlow/releases/download/captureflow-v0.1.1/CaptureFlow-Setup.zip) · [배포 기록](https://github.com/hossea123456789-design/AltTabFlow/releases/tag/captureflow-v0.1.1) · [소스](https://github.com/hossea123456789-design/AltTabFlow/tree/captureflow)
+[설치 ZIP](https://github.com/hossea123456789-design/AltTabFlow/releases/download/captureflow-v0.1.2/CaptureFlow-Setup.zip) · [배포 기록](https://github.com/hossea123456789-design/AltTabFlow/releases/tag/captureflow-v0.1.2) · [소스](https://github.com/hossea123456789-design/AltTabFlow/tree/captureflow)
+
+## 0.1.2 업데이트 안내
+
+0.1.0 또는 0.1.1을 사용 중이면 트레이에서 CaptureFlow를 종료한 뒤 새 설치 ZIP을 전부 풀고 Install.cmd를 한 번 실행하세요. 기존 설정과 캡처 파일은 유지됩니다. 구버전에서는 다운로드 후 파일 교체가 실패하고 이전 버전으로 되돌아갈 수 있습니다.
+
+0.1.2부터 전용 교체 프로그램이 이전 프로세스 종료를 기다린 후 다운로드 파일의 해시와 버전을 확인합니다. 실행 파일 교체를 재시도하고 새 버전의 UI 시작 및 단축키 연결을 확인합니다. 시작 중 종료하면 백업 복구를 시도합니다. 결과는 설치 폴더의 update.log에 남습니다.
 
 ## 0.1.1 변경 사항
 

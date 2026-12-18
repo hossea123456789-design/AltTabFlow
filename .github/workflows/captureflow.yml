@@ -47,9 +47,23 @@ jobs:
         run: |
           & ./qa-bin/CaptureFlow.exe
           if ($LASTEXITCODE) { throw "Review QA results above" }
+  native-updater:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: CaptureFlow
+      - name: Exercise wrong hash rejection and valid replacement
+        shell: pwsh
+        run: ./qa/UpgradePair.ps1
   release:
     if: github.ref == 'refs/heads/captureflow' && startsWith(github.event.head_commit.message, 'Release CaptureFlow ')
-    needs: [build, desktop]
+    needs: [build, desktop, native-updater]
     runs-on: windows-latest
     permissions:
       contents: write
@@ -68,15 +82,18 @@ jobs:
           foreach ($file in @('CaptureFlow.exe',$zip)) {
             (Get-FileHash $file -Algorithm SHA256).Hash | Set-Content "$file.sha256" -Encoding ascii
           }
-          gh release create $tag $zip "$zip.sha256" CaptureFlow.exe CaptureFlow.exe.sha256 --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --title "CaptureFlow $v · Windows x64" --prerelease --latest=false --notes 'CaptureFlow-Setup.zip 압축을 풀고 Install.cmd를 실행하세요. AltTabFlow와 별개로 설치됩니다. Esc로 현재 창을 닫을 수 있습니다. 편집기에서 Esc는 미저장 변경을 버립니다. 그리는 중 Ctrl+C 가림 누락, 저장 실패 시 파일 손상, 녹화 준비 중 중단, 설정 복구, 프로그램 삭제 오류를 수정했습니다.'
+          gh release create $tag $zip "$zip.sha256" CaptureFlow.exe CaptureFlow.exe.sha256 --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --title "CaptureFlow $v · Windows x64" --prerelease --latest=false --notes 'CaptureFlow-Setup.zip 압축을 풀고 Install.cmd를 실행하세요. AltTabFlow와 별개로 설치됩니다. 0.1.0 또는 0.1.1 사용자는 트레이에서 종료 후 Install.cmd로 한 번 덮어 설치해 주세요. 캡처 파일과 설정은 유지됩니다. 업데이트 교체, 저장, 그리는 중 복사와 녹화 취소를 수정했습니다. Esc는 현재 창을 닫고 저장하지 않은 편집은 버립니다.'
           if ($LASTEXITCODE -ne 0) { throw 'Release failed' }
           gh release view $tag --repo "$env:GITHUB_REPOSITORY" --json url,assets,isPrerelease
           if ($LASTEXITCODE -ne 0) { throw 'Release verification failed' }
   verify-upgrade:
     needs: release
-    if: startsWith(github.event.head_commit.message, 'Release CaptureFlow 0.1.1 ')
     runs-on: windows-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        method: [install, auto]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -84,8 +101,11 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: CaptureFlow
-          path: verified-build
-      - name: Test public ZIP and automatic replacement on a clean machine
-        working-directory: verified-build
+      - name: Verify public ZIP over a real 0.1.0 installation
+        if: matrix.method == 'install'
         shell: pwsh
-        run: ../qa/VerifyUpgrade.ps1
+        run: ./qa/VerifyUpgrade.ps1
+      - name: Fetch public release using a lower-version build of the new updater
+        if: matrix.method == 'auto'
+        shell: pwsh
+        run: ./qa/UpgradePair.ps1 -Published
