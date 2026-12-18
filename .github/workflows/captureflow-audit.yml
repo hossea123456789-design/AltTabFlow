@@ -12,7 +12,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Check released ZIP in a disposable Windows user profile
+      - shell: cmd
+        run: build.cmd
+      - name: Check candidate ZIP in a disposable Windows user profile
         shell: pwsh
         run: ./qa/CheckPackage.ps1
   desktop:
@@ -22,7 +24,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Build test entry point against unmodified application files
+      - name: Build test entry point against application files
         shell: pwsh
         run: |
           Copy-Item qa/AuditEntry.cs.test AuditEntry.cs

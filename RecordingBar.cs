@@ -5,6 +5,10 @@ class RecordingBar:Form {
     readonly System.Windows.Forms.Timer timer=new(){Interval=250};
     readonly Stopwatch clock=Stopwatch.StartNew();
     protected override bool ShowWithoutActivation=>true;
+    protected override bool ProcessCmdKey(ref Message msg,Keys key){
+        if(key==Keys.Escape){Close();return true;}
+        return base.ProcessCmdKey(ref msg,key);
+    }
     public RecordingBar(Rectangle area,Recorder recorder){
         FormBorderStyle=FormBorderStyle.None;TopMost=true;ShowInTaskbar=false;
         BackColor=Color.FromArgb(32,40,55);ForeColor=Color.White;

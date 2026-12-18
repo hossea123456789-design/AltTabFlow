@@ -142,7 +142,7 @@ static class AuditEntry {
         });
         Trial("new-capture",()=>{
             using var e=Open();e.Activate();Pump(200);
-            Key(e,Keys.Control|Keys.N);Pump();
+            Key(e,Keys.Control|Keys.N);Pump(250);
             var sel=Read<Selector>(app,"picker");
             Check("new-hides-origin",!e.Visible||e.WindowState==FormWindowState.Minimized);
             sel.Close();Pump();
@@ -151,7 +151,7 @@ static class AuditEntry {
         Trial("config-window",()=>{
             app.Settings();Pump();
             var f=Read<Form>(app,"settings");
-            var msg=new Message();
+
             Call(f,"ProcessDialogKey",Keys.Escape);Pump();
             Check("escape-settings",f.IsDisposed);f.Close();
         });
