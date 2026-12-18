@@ -60,6 +60,8 @@ class App:ApplicationContext {
     }
     public static void SaveImage(Bitmap b,string file)=>SafeFiles.Image(b,file,true);
     [STAThread] static int Main(string[] args){
+        if(args.FirstOrDefault()=="--apply-update")return Updates.Apply(args);
+        bool upgraded=args.Length==2&&args[0]=="--updated";
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Application.EnableVisualStyles();
         Application.SetDefaultFont(new Font("Malgun Gothic",10));
@@ -68,13 +70,16 @@ class App:ApplicationContext {
         if(!first){Warn("이미 실행 중입니다. 작업 표시줄의 숨겨진 아이콘에서 CaptureFlow를 열 수 있습니다.");return 0;}
         Opt=Options.Load();
         SafeFiles.RefreshLegacyUninstaller();
+        if(!upgraded)Updates.Cleanup();
         Application.ThreadException+=(_,e)=>Warn(e.Exception.Message);
         using var app=new App();
+        if(upgraded&&app.hook==0){app.Quit(true);return 5;}
         Current=app;
         app.dispatch.BeginInvoke((Action)(async ()=>{
+            if(upgraded)Updates.SignalReady(args[1]);
             if(Options.RecoveryNote!=null)Warn(Options.RecoveryNote);
             if(args.Contains("--welcome")||Options.RecoveryNote!=null)app.Settings();
-            if(Opt.Update&&!args.Contains("--recovered"))await Updates.Check(false);
+            if(Opt.Update&&!upgraded&&!args.Contains("--recovered"))await Updates.Check(false);
         }));
         Application.Run(app);
         return 0;
@@ -112,7 +117,7 @@ class App:ApplicationContext {
         }){Name="CaptureFlow shortcut",IsBackground=true};
         keysThread.SetApartmentState(ApartmentState.STA);
         keysThread.Start();ready.Wait();
-        if(failure!=null)Warn("단축키 연결 실패 · "+failure+"\n트레이 메뉴에서 캡처할 수 있습니다.");
+        if(failure!=null&&!Environment.GetCommandLineArgs().Contains("--updated"))Warn("단축키 연결 실패 · "+failure+"\n트레이 메뉴에서 캡처할 수 있습니다.");
     }
     void StopShortcut(){
         quitting=true;

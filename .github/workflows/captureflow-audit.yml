@@ -5,13 +5,14 @@ on:
 permissions:
   contents: read
 jobs:
-  check-upgrade:
+  updater:
     runs-on: windows-latest
-    timeout-minutes: 6
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Verify published upgrade and identify rollback
-        shell: pwsh
-        run: ./qa/ProbeUpgrade.ps1
+      - shell: cmd
+        run: build.cmd
+      - shell: pwsh
+        run: ./qa/UpgradePair.ps1
