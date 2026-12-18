@@ -157,6 +157,47 @@ static class AuditEntry {
             Log("overlay-in-foreground",GetForegroundWindow()==sel.Handle);
             sel.Close();Pump();
         });
+        Trial("focus-reconnect",()=>{
+            Check("maple-exe-or-class",App.MapleName("maplestory.exe","")&&App.MapleName("","MapleStoryClass")&&!App.MapleName("other.exe",""));
+            Check("ime-s-only",App.IsCaptureKey(0x53,0)&&App.IsCaptureKey(0xE5,0x1F)&&!App.IsCaptureKey(0xE5,0x20)&&!App.IsCaptureKey(0x41,0x1F));
+            using var game=new Form{TopMost=true,Size=new Size(640,480)};
+            var original=app.GameWindow;
+            var old=Read<IntPtr>(app,"hook");
+            try{
+                app.GameWindow=window=>window==game.Handle;
+                game.Show();game.Activate();Pump(500);
+                Check("game-focus-rebind",Read<IntPtr>(app,"hook")!=old&&Read<IntPtr>(app,"hook")!=0);
+                Shortcut();Pump(300);
+                var s=Read<Selector>(app,"picker");
+                Check("capture-after-rebind",s?.Visible==true&&Read<int>(s,"mode")==0);
+                s?.Close();Pump();
+            }finally{app.GameWindow=original;game.Close();Pump();}
+        });
+        Trial("screenclip",()=>{
+            Check("url-filter",ScreenClip.Valid(["--screenclip","ms-screenclip://capture/image"])&&
+                !ScreenClip.Valid(["--screenclip","https://example.org"])&&!ScreenClip.Valid(["--screenclip","ms-screenclip:","--test"]));
+            ScreenClip.Register();
+            try{
+                using var urls=Microsoft.Win32.Registry.CurrentUser.OpenSubKey(ScreenClip.Cap+@"\URLAssociations");
+                Check("screenclip-capability",Equals(urls?.GetValue("ms-screenclip"),ScreenClip.Id));
+                Check("screenclip-forward",ScreenClip.Forward());Pump(350);
+                var s=Read<Selector>(app,"picker");
+                Check("screenclip-picker",s?.Visible==true&&Read<int>(s,"mode")==0);
+                ScreenClip.Forward();Pump(150);
+                Check("screenclip-no-double",s!=null&&Read<Selector>(app,"picker")==s&&Read<int>(s,"mode")==0);
+                s?.Close();Pump();
+            }finally{ScreenClip.Remove();}
+            Check("screenclip-clean",Microsoft.Win32.Registry.CurrentUser.OpenSubKey(ScreenClip.Class)==null);
+        });
+        Trial("backup-hotkey",()=>{
+            if(!Read<bool>(app,"alternate")){Log("backup-key","reserved on runner");return;}
+            foreach(byte k in new byte[]{162,160,122})keybd_event(k,0,0,0);
+            foreach(byte k in new byte[]{122,160,162})keybd_event(k,0,2,0);
+            Pump(300);
+            var s=Read<Selector>(app,"picker");
+            Check("backup-capture",s?.Visible==true&&Read<int>(s,"mode")==0);
+            s?.Close();Pump();
+        });
         Trial("topmost-game",()=>{
             using var game=new Form{TopMost=true,Size=new Size(640,480)};
             game.Show();game.Activate();Pump();

@@ -1,8 +1,15 @@
-# CaptureFlow 0.1.5
+# CaptureFlow 0.1.6
 
 Windows 10 2004 이상 또는 Windows 11 x64용 캡처·편집·녹화 도구입니다. AltTabFlow와 별도 프로그램이며 동시에 사용할 수 있습니다.
 
-[설치 ZIP](https://github.com/hossea123456789-design/AltTabFlow/releases/download/captureflow-v0.1.5/CaptureFlow-Setup.zip) · [배포 기록](https://github.com/hossea123456789-design/AltTabFlow/releases/tag/captureflow-v0.1.5) · [소스](https://github.com/hossea123456789-design/AltTabFlow/tree/captureflow)
+[설치 ZIP](https://github.com/hossea123456789-design/AltTabFlow/releases/download/captureflow-v0.1.6/CaptureFlow-Setup.zip) · [배포 기록](https://github.com/hossea123456789-design/AltTabFlow/releases/tag/captureflow-v0.1.6) · [소스](https://github.com/hossea123456789-design/AltTabFlow/tree/captureflow)
+
+## 0.1.6 메이플 단축키
+
+- 메이플스토리 창에 포커스가 돌아오면 180ms 후 한 번만 캡처 단축키를 다시 연결합니다. 한글 입력기 처리 키로 들어오는 S도 확인합니다. Ctrl+Shift+F11은 별도 보조 키로 유지합니다.
+- 계속 Windows 기본 캡처가 열리면 트레이에서 **Windows 기본 캡처 앱 설정**을 선택하세요. Windows 설정에서 MS-SCREENCLIP을 검색해 CaptureFlow를 선택할 수 있는 환경에서만 사용하세요. 원상 복구하려면 같은 항목에서 캡처 도구를 선택합니다. 앱이 기본값을 자동 변경하지 않습니다.
+- 기본 앱을 변경하면 다른 앱의 캡처 요청에도 영향을 줄 수 있습니다. 이 경로는 직접 영역을 선택하는 용도이며 외부 앱의 결과 회신, 자동 녹화, 연속 호출을 통한 녹화 전환은 지원하지 않습니다. 권한 차이로 실행 중인 앱에 요청을 전달할 수 없으면 별도 영역 선택 창에서 복사만 합니다. Windows 버전에 따라 해당 연결이 단축키에 적용되지 않을 수 있습니다.
+- 트레이의 **단축키 진단**에서 두 단축키와 Windows 요청을 각각 확인합니다. 메이플 전환 후 기본 키를 먼저 누르고 보조 키를 누른 뒤 진단을 열어 보세요. 입력 본문과 화면 내용은 진단에 남기지 않습니다.
 
 ## 0.1.5 게임 호환
 

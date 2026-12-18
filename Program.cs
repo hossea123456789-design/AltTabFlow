@@ -62,7 +62,10 @@ partial class App:ApplicationContext {
     [STAThread] static int Main(string[] args){
         if(args.FirstOrDefault()=="--startup-task")return ElevatedStartup.RunHelper(args);
         if(args.FirstOrDefault()=="--remove-startup"){
-            try{return (!ElevatedStartup.IsInstalled&&!File.Exists(ElevatedStartup.ProtectedInstallPath))||ElevatedStartup.Configure(null,false,true)?0:1;}
+            try{
+                if((ElevatedStartup.IsInstalled||File.Exists(ElevatedStartup.ProtectedInstallPath))&&!ElevatedStartup.Configure(null,false,true))return 1;
+                ScreenClip.Remove();return 0;
+            }
             catch(Exception e){Warn(e.Message);return 1;}
         }
         if(args.FirstOrDefault()=="--apply-update")return Updates.Apply(args);
@@ -70,8 +73,11 @@ partial class App:ApplicationContext {
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Application.EnableVisualStyles();
         Application.SetDefaultFont(new Font("Malgun Gothic",10));
+        bool clip=ScreenClip.Valid(args);
+        if(args.FirstOrDefault()=="--screenclip"&&!clip)return 2;
         if(args.Contains("--test"))return Tests.Run();
         using var mutex=new Mutex(true,@"Local\CaptureFlow.Desktop",out bool first);
+        if(!first&&clip)return ScreenClip.Forward()?0:StandaloneClip();
         if(!first&&args.Contains("--takeover")){
             if(!AcceptTakeover(args,mutex)){Warn("관리자 모드로 전환하지 못했습니다. 기존 실행 상태를 확인하세요.");return 2;}
         }else if(!first){Warn("이미 실행 중입니다. 작업 표시줄의 숨겨진 아이콘에서 CaptureFlow를 열 수 있습니다.");return 0;}
@@ -84,6 +90,7 @@ partial class App:ApplicationContext {
         Current=app;
         app.dispatch.BeginInvoke((Action)(async ()=>{
             if(upgraded)Updates.SignalReady(args[1]);
+            if(clip)app.OpenScreenClip();
             if(Options.RecoveryNote!=null)Warn(Options.RecoveryNote);
             if(args.Contains("--welcome")||Options.RecoveryNote!=null)app.Settings();
             if(Opt.Update&&!upgraded&&!args.Contains("--recovered"))await Updates.Check(false);
@@ -108,7 +115,11 @@ partial class App:ApplicationContext {
         protected override void WndProc(ref Message m){
             if(m.Msg==0x312 && (m.WParam==1||m.WParam==2)){
                 long now=Environment.TickCount64;
-                if(!owner.quitting)try{owner.dispatch.BeginInvoke((Action)(()=>{if(!owner.quitting)owner.Trigger(now);}));}
+                bool backup=m.WParam==2;
+                if(!owner.quitting)try{owner.dispatch.BeginInvoke((Action)(()=>{if(owner.quitting)return;
+                    if(backup)owner.backupStatus=Stamp("보조 키 수신");
+                    else owner.primaryStatus=Stamp("Windows 단축키 수신");
+                    owner.Trigger(now);}));}
                 catch(InvalidOperationException){}
                 return;
             }
@@ -117,10 +128,18 @@ partial class App:ApplicationContext {
     }
     bool alternate,primary;
     void RefreshShortcut(){
-        keyPump.BeginInvoke((Action)(()=>{
+        if(quitting||keyPump==null||keyPump.IsDisposed)return;
+        try{keyPump.BeginInvoke((Action)(()=>{
+            if(quitting)return;
             var fresh=SetWindowsHookEx(13,callback,GetModuleHandle(null),0);
-            if(fresh!=0){var old=hook;hook=fresh;if(old!=0)UnhookWindowsHookEx(old);}
-        }));
+            if(fresh==0){focusStatus=Stamp("재연결 실패 "+Marshal.GetLastWin32Error());return;}
+            var old=hook;hook=fresh;
+            if(old!=0)UnhookWindowsHookEx(old);
+            // A release outside this desktop may have been missed.
+            if(!Down(83))held=false;
+            Array.Clear(modifiers);
+            focusStatus=Stamp("단축키 재연결 완료");
+        }));}catch(InvalidOperationException){}
     }
     void StartShortcut(){
         // A slow save or a modal dialog must not block low-level input dispatch.
@@ -135,6 +154,7 @@ partial class App:ApplicationContext {
                 hook=SetWindowsHookEx(13,callback,GetModuleHandle(null),0);
                 if(hook==0){failure=Marshal.GetLastWin32Error().ToString();return;}
                 primary=RegisterHotKey(pump.Handle,1,0x400C,83);
+                primaryError=primary?0:Marshal.GetLastWin32Error();
                 alternate=RegisterHotKey(pump.Handle,2,0x4006,0x7A);
                 ready.Set();
                 try{Application.Run();}
@@ -180,12 +200,19 @@ partial class App:ApplicationContext {
             int vk=Marshal.ReadInt32(l);
             bool up=w==0x101||w==0x105;
             if(vk is 91 or 92 or 160 or 161 or 16)modifiers[vk]=up?0:Environment.TickCount64;
-            if(vk!=83)return CallNextHookEx(hook,n,w,l);
+            if(!IsCaptureKey(vk,vk==0xE5?Marshal.ReadInt32(l,4):0))return CallNextHookEx(hook,n,w,l);
             if(held){if(up)held=false;return 1;}
-            if(!up && (RecentDown(91)||RecentDown(92)) && (RecentDown(16)||RecentDown(160)||RecentDown(161)) && !Down(17)&&!Down(18)){
+            if(!up && (RecentDown(91)||RecentDown(92)) && (RecentDown(16)||RecentDown(160)||RecentDown(161))){
+                if(Down(17)||Down(18)){
+                    primaryStatus=Stamp("Ctrl 또는 Alt 동시 입력");
+                    return CallNextHookEx(hook,n,w,l);
+                }
                 held=true;
                 long now=Environment.TickCount64;
-                try{dispatch.BeginInvoke((Action)(()=>{if(!quitting)Trigger(now);}));}
+                bool ime=vk==0xE5;
+                try{dispatch.BeginInvoke((Action)(()=>{if(!quitting){
+                    primaryStatus=Stamp(ime?"한글 입력기 경유":"키보드 훅 수신");Trigger(now);
+                }}));}
                 catch(InvalidOperationException){held=false;return CallNextHookEx(hook,n,w,l);}
                 return 1;
             }
@@ -206,6 +233,8 @@ partial class App:ApplicationContext {
         Item("새 캡처    Win + Shift + S",()=>Start(false));
         Item(GameCompatibility.IsElevated?"게임 호환 관리자 모드 켜짐":"게임 호환 · 관리자 권한으로 다시 시작",GameRestart);
         Item("단축키 다시 연결",RefreshShortcut);
+        Item("단축키 진단",KeyReport);
+        Item("Windows 기본 캡처 앱 설정",ScreenClip.Offer);
         Item("영역 녹화    두 번 누르기",()=>Start(true));
         Item("녹화 종료",()=>recorder?.Stop());
         foreach(int seconds in new[]{3,5,10})Item(seconds+"초 후 캡처",async ()=>{
@@ -222,7 +251,7 @@ partial class App:ApplicationContext {
         Item("종료",()=>Quit(false));
         tray.Icon=FlowUI.Small;tray.Text="CaptureFlow  "+Version;
         tray.ContextMenuStrip=menu;tray.DoubleClick+=(_,_)=>Settings();tray.Visible=true;
-        StartShortcut();
+        StartShortcut();WatchFocus();ListenScreenClip();
         if(alternate)Item("게임 캡처    Ctrl + Shift + F11",()=>Start(false));
         check.Tick+=async (_,_)=>{if(Opt.Update)await Updates.Check(false);};check.Start();
     }
@@ -230,7 +259,7 @@ partial class App:ApplicationContext {
     public void Quit(bool update){
         if(recorder!=null){recorder.Stop();Warn("녹화 저장 후 다시 시도해 주세요.");return;}
         if(!update&&Busy&&MessageBox.Show("열린 창과 저장하지 않은 편집을 닫을까요?","CaptureFlow",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
-        check.Dispose();StopShortcut();tray.Visible=false;tray.Dispose();last?.Dispose();ExitThread();
+        check.Dispose();EndWatch();StopScreenClip();StopShortcut();tray.Visible=false;tray.Dispose();last?.Dispose();ExitThread();
     }
     public static void Launch(string path)=>Process.Start(new ProcessStartInfo(path){UseShellExecute=true});
     public void Open(){

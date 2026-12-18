@@ -20,6 +20,7 @@ class Selector:Form {
     public Bitmap Result;
     public Rectangle Area {get;private set;}
     protected override Size DefaultMaximumSize=>new Size(65535,65535);
+    public bool AllowVideo {get;set;}=true;
     public Selector(bool video){
         FormBorderStyle=FormBorderStyle.None;StartPosition=FormStartPosition.Manual;
         TopMost=true;ShowInTaskbar=false;SetStyle(ControlStyles.Opaque|ControlStyles.AllPaintingInWmPaint,true);KeyPreview=true;Cursor=Cursors.Cross;
@@ -36,6 +37,7 @@ class Selector:Form {
             b.FlatAppearance.BorderSize=0;b.Click+=(_,_)=>SelectMode(id);tools.Controls.Add(b);
         }
         Shown+=(_,_)=>{
+            tools.Controls[4].Visible=AllowVideo;
             Bounds=screen;
             var r=Screen.FromPoint(Cursor.Position).Bounds;
             tools.Location=new Point(r.X-screen.X+(r.Width-tools.Width)/2,r.Y-screen.Y+18);
@@ -44,6 +46,7 @@ class Selector:Form {
     }
     public void Video(){if(!drag)SelectMode(4);}
     void SelectMode(int i){
+        if(i==4&&!AllowVideo)return;
         if(i==5){Close();return;}
         mode=i;box=Rectangle.Empty;path.Clear();
         for(int j=0;j<6;j++)tools.Controls[j].BackColor=i==j?(i==4?FlowUI.Red:FlowUI.Mint):tools.BackColor;
