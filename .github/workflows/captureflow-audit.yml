@@ -1,0 +1,34 @@
+name: CaptureFlow QA
+on:
+  push:
+    branches: [captureflow-audit-v0.1.0]
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check released ZIP in a disposable Windows user profile
+        shell: pwsh
+        run: ./qa/CheckPackage.ps1
+  desktop:
+    runs-on: windows-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build test entry point against unmodified application files
+        shell: pwsh
+        run: |
+          Copy-Item qa/AuditEntry.cs.test AuditEntry.cs
+          dotnet build CaptureFlow.csproj -c Release -o qa-bin -p:StartupObject=AuditEntry -p:OutputType=Exe -p:PublishSingleFile=false -p:SelfContained=false
+      - name: Check editor, clipboard, shortcut, recording and settings
+        shell: pwsh
+        run: |
+          & ./qa-bin/CaptureFlow.exe
+          if ($LASTEXITCODE) { throw "Review QA results above" }
