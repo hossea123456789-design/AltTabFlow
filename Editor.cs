@@ -3,6 +3,35 @@ using System.Drawing.Imaging;
 using System.Drawing.Printing;
 
 class Editor:Form {
+    sealed class Toolbar:ToolStripProfessionalRenderer {
+        public Toolbar(){RoundedEdges=false;}
+        protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e)=>e.Graphics.Clear(e.ToolStrip.BackColor);
+        protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e){
+            int y=e.ToolStrip.Height-1;
+            using var line=new Pen(Color.FromArgb(219,226,237));e.Graphics.DrawLine(line,0,y,e.ToolStrip.Width,y);
+        }
+        protected override void OnRenderButtonBackground(ToolStripItemRenderEventArgs e){
+            if(e.Item is not ToolStripButton b)return;
+            bool primary=b.Tag as string=="primary";
+            if(!primary&&!b.Checked&&!b.Selected&&!b.Pressed)return;
+            using var brush=new SolidBrush(primary?(b.Selected?Color.FromArgb(17,70,158):App.Accent):
+                b.Checked?Color.FromArgb(219,235,255):Color.FromArgb(232,238,247));
+            var g=e.Graphics;var state=g.Save();g.SmoothingMode=SmoothingMode.AntiAlias;
+            using var path=new GraphicsPath();
+            int w=b.Width-1,h=b.Height-1;
+            path.AddArc(0,0,12,12,180,90);path.AddArc(w-12,0,12,12,270,90);
+            path.AddArc(w-12,h-12,12,12,0,90);path.AddArc(0,h-12,12,12,90,90);
+            path.CloseFigure();g.FillPath(brush,path);g.Restore(state);
+        }
+    }
+    bool scanning;
+    Scene savedCopy;
+    void WindowsText(){
+        FinishStroke();
+        using var image=Flatten();
+        Snipping.Open(image);
+        status.Text="  Windows 캡처 도구에서 ‘텍스트 작업’을 선택하세요.";
+    }
     record Mark(Keys Key,Color Color,float Width,List<Point> Points,string Text=""){
         public void Paint(Graphics g){
             var a=Points[0];var b=Points[^1];var rect=Geo.Box(a,b);
@@ -41,7 +70,7 @@ class Editor:Form {
     Dictionary<Keys,ToolStripButton> buttons=new();
     ToolStrip bar=new(),commands=new();
     ToolStripStatusLabel status=new(){Spring=true,TextAlign=ContentAlignment.MiddleLeft};
-    Panel scroll=new(){Dock=DockStyle.Fill,AutoScroll=true,BackColor=Color.FromArgb(225,230,238)};
+    Panel scroll=new(){Dock=DockStyle.Fill,AutoScroll=true,BackColor=Color.FromArgb(235,239,246)};
     PictureBox canvas=new(){Cursor=Cursors.Cross,BackColor=Color.White};
     double zoom=1;
     bool fit=true;
@@ -52,17 +81,21 @@ class Editor:Form {
         var work=Screen.FromPoint(Cursor.Position).WorkingArea;
         Size=new(Math.Min(work.Width,Math.Clamp(b.Width+90,1020,1500)),Math.Min(work.Height,Math.Clamp(b.Height+185,570,960)));
         MinimumSize=new Size(540,350);KeyPreview=true;
-        var bottom=new StatusStrip();bottom.Items.Add(status);
+        var bottom=new StatusStrip{BackColor=Color.White,ForeColor=Color.FromArgb(76,93,117),SizingGrip=false,Padding=new Padding(10,6,10,6)};bottom.Items.Add(status);
         scroll.Controls.Add(canvas);Controls.Add(scroll);Controls.Add(bottom);Controls.Add(bar);Controls.Add(commands);
         foreach(var strip in new[]{bar,commands}){
             strip.GripStyle=ToolStripGripStyle.Hidden;strip.Padding=new Padding(7,5,7,5);
-            strip.BackColor=Color.White;strip.RenderMode=ToolStripRenderMode.System;strip.Font=Font;
+            strip.BackColor=strip==commands?Color.White:Color.FromArgb(249,251,254);
+            strip.ForeColor=Color.FromArgb(30,45,71);strip.Renderer=new Toolbar();strip.Font=Font;
         }
         ToolStripButton Btn(ToolStrip row,string name,Action act){
-            var item=new ToolStripButton(name){Padding=new Padding(5,4,5,4),DisplayStyle=ToolStripItemDisplayStyle.Text};
+            var item=new ToolStripButton(name){Margin=new Padding(2,2,2,2),Padding=new Padding(8,6,8,6),DisplayStyle=ToolStripItemDisplayStyle.Text};
             item.Click+=(_,_)=>App.Safe(act);row.Items.Add(item);return item;
         }
-        void Tool(Keys k,string name)=>buttons[k]=Btn(bar,name+" "+k,()=>Choose(k));
+        void Tool(Keys k,string name){
+            var button=buttons[k]=Btn(bar,name,()=>Choose(k));
+            button.ToolTipText=name+"  ("+k+")";
+        }
         Tool(Keys.P,"펜");Tool(Keys.S,"사각형");Tool(Keys.O,"타원");Tool(Keys.L,"선");Tool(Keys.A,"화살표");
         Tool(Keys.B,"가림");Tool(Keys.T,"글자");Tool(Keys.E,"지우개");Tool(Keys.X,"자르기");
         bar.Items.Add(new ToolStripSeparator());
@@ -71,13 +104,23 @@ class Editor:Form {
         var widths=new ToolStripDropDownButton("4 px");
         foreach(int w in new[]{1,2,3,4,6,8,12,16,24,36})widths.DropDownItems.Add(w+" px",null,(_,_)=>{thickness=w;widths.Text=w+" px";});
         bar.Items.Add(widths);
-        Btn(commands,"새 캡처",()=>App.Current.Start(false,this));Btn(commands,"열기",()=>App.Current.Open());
-        Btn(commands,"저장",Save);Btn(commands,"복사",()=>Copy(false));Btn(commands,"복사 후 닫기",()=>Copy(true));
-        Btn(commands,"텍스트 인식 F",Scan);
+        var copy=Btn(commands,"복사",()=>Copy(false));copy.ForeColor=Color.White;copy.Tag="primary";copy.Alignment=ToolStripItemAlignment.Right;copy.Overflow=ToolStripItemOverflow.Never;
+        Btn(commands,"저장",Save).Alignment=ToolStripItemAlignment.Right;
+        Btn(commands,"새 캡처",()=>App.Current.Start(false,this));
+        Btn(commands,"열기",()=>App.Current.Open());
         commands.Items.Add(new ToolStripSeparator());
-        Btn(commands,"↶ 실행 취소",()=>Travel(undo,redo));Btn(commands,"↷ 다시 실행",()=>Travel(redo,undo));Btn(commands,"원본",ResetAll);
-        Btn(commands,"−",()=>ScaleBy(.8));Btn(commands,"맞춤",()=>{fit=true;LayoutCanvas();});Btn(commands,"+",()=>ScaleBy(1.25));
-        Btn(commands,"공유",()=>{using var snap=Flatten();sharing.Show(Handle,snap);});Btn(commands,"인쇄",Print);Btn(commands,"설정",()=>App.Current.Settings());
+        Btn(commands,"Windows 텍스트",WindowsText).ToolTipText="기본 캡처 도구에서 열기 · 텍스트 작업 선택 (Shift+F)";
+        Btn(commands,"글자 인식",Scan).ToolTipText="한국어 우선 인식 (F)";
+        commands.Items.Add(new ToolStripSeparator());
+        Btn(commands,"실행 취소",()=>Travel(undo,redo));Btn(commands,"다시 실행",()=>Travel(redo,undo));
+        var more=new ToolStripDropDownButton("더 보기");
+        void Extra(string title,Action act)=>more.DropDownItems.Add(title,null,(_,_)=>App.Safe(act));
+        Extra("복사 후 닫기",()=>Copy(true));Extra("원본으로 복원",ResetAll);
+        Extra("공유",()=>{using var snap=Flatten();sharing.Show(Handle,snap);});Extra("인쇄",Print);Extra("설정",()=>App.Current.Settings());
+        commands.Items.Add(more);
+        Btn(bar,"+",()=>ScaleBy(1.25)).Alignment=ToolStripItemAlignment.Right;
+        Btn(bar,"맞춤",()=>{fit=true;LayoutCanvas();}).Alignment=ToolStripItemAlignment.Right;
+        Btn(bar,"−",()=>ScaleBy(.8)).Alignment=ToolStripItemAlignment.Right;
         canvas.Paint+=(_,e)=>{
             var g=e.Graphics;
             g.ScaleTransform((float)zoom,(float)zoom);g.TranslateTransform(-scene.Crop.X,-scene.Crop.Y);
@@ -95,7 +138,7 @@ class Editor:Form {
         var offset=scroll.AutoScrollPosition;
         canvas.Location=new Point(Math.Max(0,(scroll.ClientSize.Width-canvas.Width)/2)+offset.X,Math.Max(0,(scroll.ClientSize.Height-canvas.Height)/2)+offset.Y);
         canvas.Invalidate();
-        status.Text=$"  {r.Width} × {r.Height} px      {zoom:P0}      {buttons[tool].Text}     |     Ctrl+C 복사    Ctrl+S 저장    Ctrl+Z / Y    Ctrl+R 원본    Esc 닫기";
+        status.Text=$"  {r.Width} × {r.Height} px      {zoom:P0}      {buttons[tool].Text}     |     Ctrl+C 복사     Ctrl+S 저장     Esc 닫기";
     }
     void ScaleBy(double factor){fit=false;zoom=Math.Clamp(zoom*factor,.05,8);LayoutCanvas();}
     void Choose(Keys k){
@@ -157,7 +200,12 @@ class Editor:Form {
         // The preview is visible before MouseUp. Include it in the committed image.
         FinishStroke();
         using var b=Flatten();if(!App.Copy(b))return;
-        if(close)Close();else status.Text="  편집한 이미지를 복사했습니다.";
+        bool save=App.Opt.AutoSave&&savedCopy!=scene;
+        if(save){
+            try{SafeFiles.Image(b,App.Opt.Next(App.Opt.Jpg?".jpg":".png"),false);savedCopy=scene;}
+            catch(Exception e){App.Warn("복사 완료 · 파일 저장 실패  "+e.Message);return;}
+        }
+        if(close)Close();else status.Text=save?"  편집본을 복사하고 저장했습니다.":"  편집한 이미지를 복사했습니다.";
     }
     void Save(){
         FinishStroke();
@@ -171,17 +219,19 @@ class Editor:Form {
         if(dlg.ShowDialog()==DialogResult.OK)doc.Print();
     }
     async void Scan(){
+        if(scanning)return;
+        scanning=true;
         try{
             FinishStroke();
             using var b=Flatten();status.Text="  텍스트 인식 중…";
-            var snapshot=scene;var (text,boxes)=await Recorder.Scan(b);
+            var snapshot=scene;var (text,boxes,language)=await Task.Run(()=>Recorder.Scan(b));
             if(IsDisposed)return;
             LayoutCanvas();if(string.IsNullOrWhiteSpace(text)){App.Warn("인식된 글자가 없습니다.");return;}
-            using var f=new Form{Text="텍스트 인식   /   드래그하여 일부 복사",Size=new Size(600,410),StartPosition=FormStartPosition.CenterParent};
-            var field=new TextBox{Multiline=true,ScrollBars=ScrollBars.Vertical,Text=text,Dock=DockStyle.Fill};
-            var btn=new Button{Text="전체 복사",Dock=DockStyle.Bottom,Height=45};
+            using var f=new Form{Text="텍스트 인식    ·    "+language+(language.StartsWith("ko")?"":"    ·    한국어 OCR 팩 미설치"),BackColor=Color.White,Padding=new Padding(18),Size=new Size(650,480),StartPosition=FormStartPosition.CenterParent};
+            var field=new TextBox{Font=new Font("Malgun Gothic",12),BorderStyle=BorderStyle.None,Multiline=true,ScrollBars=ScrollBars.Vertical,Text=text,Dock=DockStyle.Fill};
+            var btn=new Button{Text="전체 복사",FlatStyle=FlatStyle.Flat,BackColor=App.Accent,ForeColor=Color.White,Dock=DockStyle.Bottom,Height=45};
             btn.Click+=(_,_)=>App.Safe(()=>{Clipboard.SetText(field.Text);f.Close();});
-            var redact=new Button{Text=$"이메일·전화번호 추정 행 가리기 ({boxes.Count}줄) · 적용 후 확인 필요",Dock=DockStyle.Bottom,Height=42,Enabled=boxes.Count>0&&snapshot==scene};
+            var redact=new Button{FlatStyle=FlatStyle.Flat,BackColor=Color.AliceBlue,Text=$"이메일·전화번호 추정 행 가리기 ({boxes.Count}줄) · 적용 후 확인 필요",Dock=DockStyle.Bottom,Height=42,Enabled=boxes.Count>0&&snapshot==scene};
             redact.Click+=(_,_)=>{
                 var marks=new List<Mark>(snapshot.Marks);
                 foreach(var region in boxes){
@@ -190,10 +240,10 @@ class Editor:Form {
                 }
                 Commit(snapshot with{Marks=marks});f.Close();
             };
-            var close=new Button{Text="닫기 (Esc)",Dock=DockStyle.Bottom,Height=36,DialogResult=DialogResult.Cancel};
+            var close=new Button{FlatStyle=FlatStyle.Flat,Text="닫기 (Esc)",Dock=DockStyle.Bottom,Height=36,DialogResult=DialogResult.Cancel};
             f.CancelButton=close;
             f.Controls.Add(field);f.Controls.Add(redact);f.Controls.Add(btn);f.Controls.Add(close);f.ShowDialog(this);
-        }catch(Exception e){if(!IsDisposed){LayoutCanvas();App.Warn(e.Message);}}
+        }catch(Exception e){if(!IsDisposed){LayoutCanvas();App.Warn(e.Message);}}finally{scanning=false;}
     }
     protected override bool ProcessCmdKey(ref Message msg,Keys key){
         if(key==Keys.Escape){
@@ -205,7 +255,7 @@ class Editor:Form {
         Action act=key switch{
             Keys.Control|Keys.C=>()=>Copy(App.Opt.CloseCopy),Keys.Control|Keys.S=>Save,
             Keys.Control|Keys.Z=>()=>Travel(undo,redo),Keys.Control|Keys.Y=>()=>Travel(redo,undo),
-            Keys.Control|Keys.R=>ResetAll,Keys.F=>Scan,
+            Keys.Control|Keys.R=>ResetAll,Keys.F=>Scan,Keys.Shift|Keys.F=>WindowsText,
             Keys.Control|Keys.O=>()=>App.Current.Open(),Keys.Control|Keys.N=>()=>App.Current.Start(false,this),
             _=>null
         };

@@ -10,6 +10,9 @@ using Windows.Media.Ocr;
 using Windows.Graphics.Imaging;
 
 class Recorder {
+    public bool SystemSound,Microphone,Discard;
+    internal bool TestSilentTrack {get;init;}
+    public void Cancel(){Discard=true;Stop();}
     volatile bool stop;
     readonly TaskCompletionSource firstFrame=new(TaskCreationOptions.RunContinuationsAsynchronously);
     public Task FirstFrame=>firstFrame.Task;
@@ -34,7 +37,11 @@ class Recorder {
         uint w=(uint)rect.Width,h=(uint)rect.Height;
         var raw=VideoEncodingProperties.CreateUncompressed(MediaEncodingSubtypes.Bgra8,w,h);
         raw.FrameRate.Numerator=fps;raw.FrameRate.Denominator=1;
-        var source=new MediaStreamSource(new VideoStreamDescriptor(raw)){BufferTime=TimeSpan.Zero,CanSeek=false};
+        using var audio=SystemSound||Microphone||TestSilentTrack?new AudioMix(SystemSound,Microphone):null;
+        var video=new VideoStreamDescriptor(raw);
+        var source=audio==null?new MediaStreamSource(video):new MediaStreamSource(video,new AudioStreamDescriptor(AudioEncodingProperties.CreatePcm(48000,2,16)));
+        source.BufferTime=TimeSpan.Zero;source.CanSeek=false;
+        long audioBlocks=0;
         source.Starting+=(_,a)=>a.Request.SetActualStartPosition(TimeSpan.Zero);
         var clock=new Stopwatch();
         int count=0;
@@ -44,7 +51,17 @@ class Recorder {
         source.SampleRequested+=(_,a)=>{
             try{
                 if(stop){a.Request.Sample=null;return;}
-                if(!clock.IsRunning)clock.Start();
+                lock(clock){
+                    if(!clock.IsRunning){audio?.Start();clock.Start();}
+                }
+                if(a.Request.StreamDescriptor is AudioStreamDescriptor){
+                    long ms=audioBlocks++*20;
+                    int pause=(int)(ms-clock.ElapsedMilliseconds);
+                    if(pause>0)Thread.Sleep(pause);
+                    if(stop){a.Request.Sample=null;return;}
+                    var block=MediaStreamSample.CreateFromBuffer(audio.Next().AsBuffer(),TimeSpan.FromMilliseconds(ms));
+                    block.Duration=TimeSpan.FromMilliseconds(20);a.Request.Sample=block;return;
+                }
                 var wait=(int)(count*1000L/fps-clock.ElapsedMilliseconds);
                 if(wait>0)Thread.Sleep(wait);
                 if(stop){a.Request.Sample=null;return;}
@@ -56,10 +73,10 @@ class Recorder {
                 count=Math.Max(count+1,(int)(time.TotalSeconds*fps)+1);
                 a.Request.Sample=sample;
                 firstFrame.TrySetResult();
-            }catch(Exception ex){error=ex;a.Request.Sample=null;}
+            }catch(Exception ex){error=ex;stop=true;a.Request.Sample=null;}
         };
         var profile=MediaEncodingProfile.CreateMp4(VideoEncodingQuality.HD1080p);
-        profile.Audio=null;profile.Video.Width=w;profile.Video.Height=h;
+        profile.Audio=audio==null?null:AudioEncodingProperties.CreateAac(48000,2,160000);profile.Video.Width=w;profile.Video.Height=h;
         profile.Video.FrameRate.Numerator=fps;profile.Video.FrameRate.Denominator=1;
         profile.Video.Bitrate=(uint)Math.Clamp((long)w*h*4,1000000,36000000);
         var folder=await StorageFolder.GetFolderFromPathAsync(Path.GetDirectoryName(file));
@@ -80,11 +97,19 @@ class Recorder {
         try{var bytes=new byte[b.Width*b.Height*4];Marshal.Copy(d.Scan0,bytes,0,bytes.Length);return bytes;}
         finally{b.UnlockBits(d);}
     }
-    public static async Task<(string text,List<Rectangle> boxes)> Scan(Bitmap b){
-        var engine=OcrEngine.TryCreateFromUserProfileLanguages();
+    public static async Task<(string text,List<Rectangle> boxes,string language)> Scan(Bitmap b){
+        var engine=OcrEngine.TryCreateFromLanguage(new Windows.Globalization.Language("ko-KR"))
+            ??OcrEngine.TryCreateFromUserProfileLanguages();
         if(engine==null)throw new Exception("Windows 설정에서 한국어 또는 영어 OCR 언어 팩을 설치하세요.");
-        double scale=Math.Min(1,(double)OcrEngine.MaxImageDimension/Math.Max(b.Width,b.Height));
-        using var scaled=new Bitmap(b,Math.Max(1,(int)(b.Width*scale)),Math.Max(1,(int)(b.Height*scale)));
+        double scale=Math.Min(Math.Min(3,Math.Sqrt(12000000d/b.Width/b.Height)),(double)OcrEngine.MaxImageDimension/Math.Max(b.Width,b.Height));
+        using var scaled=new Bitmap(Math.Max(1,(int)(b.Width*scale)),Math.Max(1,(int)(b.Height*scale)),PixelFormat.Format32bppArgb);
+        using(var g=Graphics.FromImage(scaled)){
+            g.Clear(Color.White);
+            g.InterpolationMode=System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+            g.PixelOffsetMode=System.Drawing.Drawing2D.PixelOffsetMode.Half;
+            g.DrawImage(b,new Rectangle(Point.Empty,scaled.Size),0,0,b.Width,b.Height,GraphicsUnit.Pixel);
+        }
+        double sx=(double)scaled.Width/b.Width,sy=(double)scaled.Height/b.Height;
         using var input=SoftwareBitmap.CreateCopyFromBuffer(Pixels(scaled,PixelFormat.Format32bppArgb).AsBuffer(),BitmapPixelFormat.Bgra8,scaled.Width,scaled.Height,BitmapAlphaMode.Ignore);
         var result=await engine.RecognizeAsync(input);
         var boxes=new List<Rectangle>();
@@ -93,11 +118,11 @@ class Recorder {
             var r=Rectangle.Empty;
             foreach(var word in line.Words){
                 var bnd=word.BoundingRect;
-                var part=Rectangle.FromLTRB((int)(bnd.X/scale),(int)(bnd.Y/scale),(int)Math.Ceiling(bnd.Right/scale),(int)Math.Ceiling(bnd.Bottom/scale));
+                var part=Rectangle.FromLTRB((int)(bnd.X/sx),(int)(bnd.Y/sy),(int)Math.Ceiling(bnd.Right/sx),(int)Math.Ceiling(bnd.Bottom/sy));
                 r=r.IsEmpty?part:Rectangle.Union(r,part);
             }
             if(!r.IsEmpty){r.Inflate(3,3);boxes.Add(Rectangle.Intersect(r,new Rectangle(Point.Empty,b.Size)));}
         }
-        return (string.Join(Environment.NewLine,result.Lines.Select(x=>x.Text)),boxes);
+        return (string.Join(Environment.NewLine,result.Lines.Select(x=>x.Text)),boxes,engine.RecognizerLanguage.LanguageTag);
     }
 }

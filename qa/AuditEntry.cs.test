@@ -156,6 +156,22 @@ static class AuditEntry {
             using var rec=new Selector(true);rec.Show();Pump();Drag(rec,50,50,151,139);
             Check("even-video-size",rec.Area.Size==new Size(100,88));
         });
+        Trial("explicit-save",()=>{
+            App.Opt.Direct=true;App.Opt.AutoSave=true;App.Opt.Jpg=false;
+            App.Opt.Folder=Directory.CreateDirectory("captures").FullName;
+            Clipboard.SetText("no-copy");
+            Call(app,"Receive",Blue());Pump();
+            var editor=Application.OpenForms.OfType<Editor>().Single();
+            Key(editor,Keys.Escape);Pump();
+            Check("esc-no-file-or-copy",!Directory.EnumerateFiles(App.Opt.Folder).Any()&&Clipboard.GetText()=="no-copy");
+            Call(app,"Receive",Blue());Pump();
+            editor=Application.OpenForms.OfType<Editor>().Single();
+            Key(editor,Keys.Control|Keys.C);Pump();
+            Check("copy-one-file",Directory.GetFiles(App.Opt.Folder,"*.png").Length==1);
+            editor.Close();
+            var draft=Drafts.New(".mp4");File.WriteAllText(draft,"test");Drafts.Cleanup();
+            Check("discard-draft",!File.Exists(draft)&&Directory.GetFiles(App.Opt.Folder).Length==1);
+        });
         Trial("toast",()=>{
             App.Opt.Direct=false;App.Opt.Notify=true;App.Opt.AutoSave=false;
             Call(app,"Receive",Blue());Pump();
@@ -216,6 +232,18 @@ static class AuditEntry {
             }
             var result=Task.Run(()=>Recorder.Scan(img)).WaitAsync(TimeSpan.FromSeconds(25)).GetAwaiter().GetResult();
             Log("english-ocr-fixture",result.text.Contains("12345"));
+        });
+        Trial("audio-mux",()=>{
+            var output=Path.GetFullPath("with-audio.mp4");
+            Task.Run(async ()=>{
+                var r=new Recorder{TestSilentTrack=true};
+                var t=r.Run(new Rectangle(0,0,320,240),output);
+                try{await r.WaitReady(t);await Task.Delay(1350);}finally{r.Stop();}
+                await t.WaitAsync(TimeSpan.FromSeconds(30));
+                var file=await StorageFile.GetFileFromPathAsync(output);
+                var profile=await Windows.Media.MediaProperties.MediaEncodingProfile.CreateFromFileAsync(file);
+                Check("aac-video",profile.Audio?.SampleRate==48000&&profile.Video?.Width==320);
+            }).GetAwaiter().GetResult();
         });
         foreach(var stopFirst in new[]{false,true})Trial("record",()=>{
             var output=Path.GetFullPath(stopFirst?"cancel.mp4":"regular.mp4");

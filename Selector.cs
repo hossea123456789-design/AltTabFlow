@@ -11,7 +11,7 @@ class Selector:Form {
     [DllImport("dwmapi.dll")]static extern int DwmGetWindowAttribute(IntPtr h,int attr,out int val,int size);
     struct RECT{public int L,T,R,B;}
     Rectangle screen=SystemInformation.VirtualScreen,box;
-    Bitmap desktop;
+    Bitmap desktop,dim;
     Point anchor;
     bool drag;
     int mode;
@@ -22,14 +22,17 @@ class Selector:Form {
     protected override Size DefaultMaximumSize=>new Size(65535,65535);
     public Selector(bool video){
         FormBorderStyle=FormBorderStyle.None;StartPosition=FormStartPosition.Manual;
-        TopMost=true;ShowInTaskbar=false;DoubleBuffered=true;KeyPreview=true;Cursor=Cursors.Cross;
+        TopMost=true;ShowInTaskbar=false;SetStyle(ControlStyles.Opaque|ControlStyles.AllPaintingInWmPaint,true);KeyPreview=true;Cursor=Cursors.Cross;
         desktop=new Bitmap(screen.Width,screen.Height,PixelFormat.Format32bppRgb);
         using(var g=Graphics.FromImage(desktop))g.CopyFromScreen(screen.Location,Point.Empty,screen.Size);
+        dim=desktop.Clone(new Rectangle(Point.Empty,screen.Size),PixelFormat.Format32bppRgb);
+        using(var g=Graphics.FromImage(dim))
+        using(var shade=new SolidBrush(Color.FromArgb(104,6,12,26)))g.FillRectangle(shade,0,0,dim.Width,dim.Height);
         Bounds=screen;
         Controls.Add(tools);
-        foreach(string name in new[]{"영역  1","창  2","전체  3","자유  4","● 녹화  5","취소  Esc"}){
+        foreach(string name in new[]{"영역   1","창   2","전체   3","자유형   4","●  녹화   5","닫기   Esc"}){
             int id=tools.Controls.Count;
-            var b=new Button{Text=name,AutoSize=true,Height=36,FlatStyle=FlatStyle.Flat,Cursor=Cursors.Hand,ForeColor=Color.White};
+            var b=new Button{Text=name,Padding=new Padding(8,4,8,4),Margin=new Padding(2),AutoSize=true,Height=36,FlatStyle=FlatStyle.Flat,Cursor=Cursors.Hand,ForeColor=Color.White};
             b.FlatAppearance.BorderSize=0;b.Click+=(_,_)=>SelectMode(id);tools.Controls.Add(b);
         }
         Shown+=(_,_)=>{
@@ -77,22 +80,39 @@ class Selector:Form {
         drag=true;Capture=true;tools.Hide();anchor=e.Location;path.Clear();path.Add(anchor);
     }
     protected override void OnMouseMove(MouseEventArgs e){
+        if(!drag&&mode!=1)return;
+        var old=box;
         if(mode==1)box=WindowAt(e.Location);
-        if(drag){
-            if(mode==3){path.Add(e.Location);box=Envelope();}
-            else box=Geo.Box(anchor,e.Location);
+        else if(mode==3){
+            if(path[^1]==e.Location)return;
+            path.Add(e.Location);
+            box=Rectangle.Union(old.IsEmpty?new Rectangle(anchor,new Size(1,1)):old,new Rectangle(e.Location,new Size(1,1)));
+        }else box=Geo.Box(anchor,e.Location);
+        if(mode!=3&&box==old)return;
+        using var dirty=new Region();
+        dirty.MakeEmpty();
+        foreach(var r in new[]{old,box}){
+            if(r.Width<=0||r.Height<=0)continue;
+            dirty.Union(Rectangle.Inflate(r,3,3));
         }
-        Invalidate();
+        var common=Rectangle.Intersect(old,box);
+        if(mode!=3&&common.Width>6&&common.Height>6)dirty.Exclude(Rectangle.Inflate(common,-3,-3));
+        foreach(var r in new[]{old,box})
+            if(r.Width>0&&r.Height>0)dirty.Union(Badge(r));
+        Invalidate(dirty);
     }
-    Rectangle Envelope()=>Rectangle.FromLTRB(path.Min(p=>p.X),path.Min(p=>p.Y),path.Max(p=>p.X)+1,path.Max(p=>p.Y)+1);
+    Rectangle Badge(Rectangle r){
+        int h=Font.Height+10;
+        return new Rectangle(Math.Clamp(r.Left,0,Math.Max(0,ClientSize.Width-176)),Math.Max(0,r.Top-h-5),176,h);
+    }
     protected override void OnMouseUp(MouseEventArgs e){
         if(!drag)return;
         drag=false;Capture=false;
-        Finish(mode==3?Envelope():Geo.Box(anchor,e.Location));
+        Finish(mode==3?box:Geo.Box(anchor,e.Location));
     }
     void Finish(Rectangle r){
         r=Rectangle.Intersect(r,new Rectangle(Point.Empty,screen.Size));
-        if(r.Width<(mode==4?16:2)||r.Height<(mode==4?16:2)||mode==3&&path.Count<3){tools.Show();return;}
+        if(r.Width<(mode==4?16:2)||r.Height<(mode==4?16:2)||mode==3&&path.Count<3){box=Rectangle.Empty;path.Clear();tools.Show();Invalidate();return;}
         if(mode==4)Area=new Rectangle(r.X+screen.X,r.Y+screen.Y,r.Width&~1,r.Height&~1);
         else if(mode==3){
             Result=new Bitmap(r.Width,r.Height);
@@ -102,18 +122,31 @@ class Selector:Form {
         Close();
     }
     protected override void OnPaint(PaintEventArgs e){
-        var g=e.Graphics;g.DrawImageUnscaled(desktop,0,0);
-        using var shade=new SolidBrush(Color.FromArgb(105,0,0,0));
-        using var pen=new Pen(mode==4?Color.OrangeRed:Color.White,2);
-        using var shape=new GraphicsPath();
-        if(mode==3&&path.Count>2)shape.AddPolygon(path.ToArray());else if(box.Width>0&&box.Height>0)shape.AddRectangle(box);
-        if(shape.PointCount>0)g.SetClip(shape,CombineMode.Exclude);
-        g.FillRectangle(shade,ClientRectangle);g.ResetClip();
-        if(shape.PointCount>0){
-            g.DrawPath(pen,shape);
-            string s=(mode==4?"REC  ":"")+box.Width+" × "+box.Height;
-            TextRenderer.DrawText(g,s,Font,new Point(Math.Max(0,box.X),Math.Max(0,box.Y-28)),Color.White,Color.Black);
+        var g=e.Graphics;
+        // The DC retains the true update region even when ClipRectangle spans the screen.
+        void Blit(Bitmap source,Rectangle r){
+            r=Rectangle.Intersect(e.ClipRectangle,r);
+            if(r.Width>0&&r.Height>0)g.DrawImage(source,r,r,GraphicsUnit.Pixel);
         }
+        if(box.Width<=0||box.Height<=0){Blit(dim,e.ClipRectangle);return;}
+        using var pen=new Pen(mode==4?Color.OrangeRed:Color.FromArgb(65,218,216),2);
+        if(mode==3&&path.Count>=3){
+            using var shape=new GraphicsPath();shape.AddPolygon(path.ToArray());
+            var state=g.Save();g.SetClip(shape,CombineMode.Exclude);Blit(dim,ClientRectangle);g.Restore(state);
+            state=g.Save();g.SetClip(shape,CombineMode.Intersect);Blit(desktop,box);g.Restore(state);
+            g.DrawPath(pen,shape);
+        }else{
+            Blit(dim,new Rectangle(0,0,Width,box.Top));
+            Blit(dim,new Rectangle(0,box.Bottom,Width,Height-box.Bottom));
+            Blit(dim,new Rectangle(0,box.Top,box.Left,box.Height));
+            Blit(dim,new Rectangle(box.Right,box.Top,Width-box.Right,box.Height));
+            Blit(desktop,box);
+            g.DrawRectangle(pen,box);
+        }
+        var badge=Badge(box);
+        using var bg=new SolidBrush(Color.FromArgb(22,31,49));
+        g.FillRectangle(bg,badge);
+        TextRenderer.DrawText(g,(mode==4?"REC  ":"")+box.Width+" × "+box.Height,Font,badge,Color.White,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter);
     }
-    protected override void Dispose(bool disposing){if(disposing)desktop?.Dispose();base.Dispose(disposing);}
+    protected override void Dispose(bool disposing){if(disposing){desktop?.Dispose();dim?.Dispose();}base.Dispose(disposing);}
 }

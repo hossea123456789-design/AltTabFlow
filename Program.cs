@@ -50,7 +50,7 @@ class Options {
 class App:ApplicationContext {
     public static Options Opt;
     public static App Current;
-    public static readonly Color Accent=Color.FromArgb(21,104,207);
+    public static readonly Color Accent=Color.FromArgb(25,93,190);
     public static string Version=>typeof(App).Assembly.GetName().Version.ToString(3);
     public static void Warn(string text)=>MessageBox.Show(text,"CaptureFlow",MessageBoxButtons.OK,MessageBoxIcon.Information);
     public static void Safe(Action act){try{act();}catch(Exception ex){Warn(ex.Message);}}
@@ -68,7 +68,7 @@ class App:ApplicationContext {
         if(args.Contains("--test"))return Tests.Run();
         using var mutex=new Mutex(true,@"Local\CaptureFlow.Desktop",out bool first);
         if(!first){Warn("이미 실행 중입니다. 작업 표시줄의 숨겨진 아이콘에서 CaptureFlow를 열 수 있습니다.");return 0;}
-        Opt=Options.Load();
+        Opt=Options.Load();Drafts.Cleanup();
         SafeFiles.RefreshLegacyUninstaller();
         if(!upgraded)Updates.Cleanup();
         Application.ThreadException+=(_,e)=>Warn(e.Exception.Message);
@@ -95,6 +95,26 @@ class App:ApplicationContext {
     Thread keysThread;
     Control keyPump;
     volatile bool quitting;
+    [DllImport("user32.dll")]static extern bool RegisterHotKey(IntPtr h,int id,uint mod,uint key);
+    [DllImport("user32.dll")]static extern bool UnregisterHotKey(IntPtr h,int id);
+    sealed class ShortcutPump(App owner):Control {
+        protected override void WndProc(ref Message m){
+            if(m.Msg==0x312 && (m.WParam==1||m.WParam==2)){
+                long now=Environment.TickCount64;
+                if(!owner.quitting)try{owner.dispatch.BeginInvoke((Action)(()=>{if(!owner.quitting)owner.Trigger(now);}));}
+                catch(InvalidOperationException){}
+                return;
+            }
+            base.WndProc(ref m);
+        }
+    }
+    bool alternate,primary;
+    void RefreshShortcut(){
+        keyPump.BeginInvoke((Action)(()=>{
+            var fresh=SetWindowsHookEx(13,callback,GetModuleHandle(null),0);
+            if(fresh!=0){var old=hook;hook=fresh;if(old!=0)UnhookWindowsHookEx(old);}
+        }));
+    }
     void StartShortcut(){
         // A slow save or a modal dialog must not block low-level input dispatch.
         using var ready=new ManualResetEventSlim();
@@ -102,13 +122,19 @@ class App:ApplicationContext {
         callback=Keyboard;
         keysThread=new Thread(()=>{
             try{
-                using var pump=new Control();
+                using var pump=new ShortcutPump(this);
                 _=pump.Handle;
                 keyPump=pump;
                 hook=SetWindowsHookEx(13,callback,GetModuleHandle(null),0);
                 if(hook==0){failure=Marshal.GetLastWin32Error().ToString();return;}
+                primary=RegisterHotKey(pump.Handle,1,0x400C,83);
+                alternate=RegisterHotKey(pump.Handle,2,0x4006,0x7A);
                 ready.Set();
-                Application.Run();
+                try{Application.Run();}
+                finally{
+                    if(primary)UnregisterHotKey(pump.Handle,1);
+                    if(alternate)UnregisterHotKey(pump.Handle,2);
+                }
             }catch(Exception ex){failure=ex.Message;}
             finally{
                 if(hook!=0)UnhookWindowsHookEx(hook);
@@ -128,6 +154,8 @@ class App:ApplicationContext {
     }
     IntPtr hook;
     bool held;
+    readonly long[] modifiers=new long[256];
+    bool RecentDown(int k)=>Down(k)||(modifiers[k]!=0&&Environment.TickCount64-modifiers[k]<250);
     Control dispatch=new();
     NotifyIcon tray=new();
     Selector picker;
@@ -141,10 +169,13 @@ class App:ApplicationContext {
     Timer check=new(){Interval=6*3600000};
     // Only consume the requested chord, including its repeats and matching key-up.
     IntPtr Keyboard(int n,IntPtr w,IntPtr l){
-        if(!quitting && n>=0 && Marshal.ReadInt32(l)==83){
+        if(!quitting && n>=0){
+            int vk=Marshal.ReadInt32(l);
             bool up=w==0x101||w==0x105;
+            if(vk is 91 or 92 or 160 or 161 or 16)modifiers[vk]=up?0:Environment.TickCount64;
+            if(vk!=83)return CallNextHookEx(hook,n,w,l);
             if(held){if(up)held=false;return 1;}
-            if(!up && (Down(91)||Down(92)) && Down(16) && !Down(17)&&!Down(18)){
+            if(!up && (RecentDown(91)||RecentDown(92)) && (RecentDown(16)||RecentDown(160)||RecentDown(161)) && !Down(17)&&!Down(18)){
                 held=true;
                 long now=Environment.TickCount64;
                 try{dispatch.BeginInvoke((Action)(()=>{if(!quitting)Trigger(now);}));}
@@ -166,6 +197,7 @@ class App:ApplicationContext {
         var menu=new ContextMenuStrip();
         void Item(string t,Action a)=>menu.Items.Add(t,null,(_,_)=>Safe(a));
         Item("새 캡처    Win + Shift + S",()=>Start(false));
+        Item("단축키 다시 연결",RefreshShortcut);
         Item("영역 녹화    두 번 누르기",()=>Start(true));
         Item("녹화 종료",()=>recorder?.Stop());
         foreach(int seconds in new[]{3,5,10})Item(seconds+"초 후 캡처",async ()=>{
@@ -183,6 +215,7 @@ class App:ApplicationContext {
         tray.Icon=SystemIcons.Application;tray.Text="CaptureFlow  "+Version;
         tray.ContextMenuStrip=menu;tray.DoubleClick+=(_,_)=>Settings();tray.Visible=true;
         StartShortcut();
+        if(alternate)Item("게임 캡처    Ctrl + Shift + F11",()=>Start(false));
         check.Tick+=async (_,_)=>{if(Opt.Update)await Updates.Check(false);};check.Start();
     }
     public bool Busy=>starting||delayed>0||toast!=null||picker!=null||recorder!=null||Application.OpenForms.Cast<Form>().Any(f=>f is Editor||f==settings);
@@ -234,24 +267,31 @@ class App:ApplicationContext {
         finally{starting=false;}
     }
     async Task Record(Rectangle region){
-        recorder=new Recorder();tray.Text="● 녹화 중 · Win + Shift + S 종료";tray.Icon=SystemIcons.Warning;
+        recorder=new Recorder();
+        string file=null;
         try{
-            await Task.Delay(220);
-            if(recorder.Stopped)return;
-            using var indicator=new RecordingBar(region,recorder);indicator.Show();
-            var file=Opt.Next(".mp4");
-            await recorder.Run(region,file);
-            if(Opt.Notify)Notice("녹화 완료   ·   재생",null,()=>Launch(file));
+            using(var frame=new RecordFrame(region)){
+                if(!RecordFrame.Confirm(region,recorder)||recorder.Stopped)return;
+                tray.Text="● 녹화 중 · Win + Shift + S 종료";tray.Icon=SystemIcons.Warning;
+                DwmFlush();
+                using var indicator=new RecordingBar(region,recorder);indicator.Show();
+                file=Drafts.New(".mp4");
+                await recorder.Run(region,file);
+            }
+            tray.Text="CaptureFlow  "+Version;tray.Icon=SystemIcons.Application;
+            if(!recorder.Discard)Drafts.Review(file);
         }catch(OperationCanceledException) when(recorder.Stopped){}
         catch(Exception e){Warn("녹화 실패 · "+e.Message);}
-        finally{recorder=null;tray.Text="CaptureFlow  "+Version;tray.Icon=SystemIcons.Application;}
+        finally{
+            if(file!=null)Drafts.Delete(file);
+            recorder=null;tray.Text="CaptureFlow  "+Version;tray.Icon=SystemIcons.Application;
+        }
     }
     void Receive(Bitmap b){
+        toast?.Close();
         last?.Dispose();last=b;
-        var ok=Copy(b);
-        if(Opt.AutoSave)Safe(()=>SafeFiles.Image(b,Opt.Next(Opt.Jpg?".jpg":".png"),false));
-        if(Opt.Direct||!ok)Recent();
-        else if(Opt.Notify)Notice("클립보드에 복사됨   ·   편집",b,Recent);
+        if(Opt.Direct)Recent();
+        else if(Opt.Notify)Notice("편집하려면 클릭   ·   아직 저장되지 않음",b,Recent);
     }
     void Notice(string text,Bitmap preview,Action click){
         toast?.Close();
@@ -274,15 +314,16 @@ class App:ApplicationContext {
     }
     public void Settings(){
         if(settings!=null){settings.Activate();return;}
-        var f=settings=new Form{Text="CaptureFlow   /   설정     "+Version,StartPosition=FormStartPosition.CenterScreen,ClientSize=new Size(510,515),FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,BackColor=Color.White,AutoScaleMode=AutoScaleMode.Dpi};
+        var f=settings=new Form{Text="CaptureFlow   /   설정     "+Version,StartPosition=FormStartPosition.CenterScreen,ClientSize=new Size(510,515),FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,BackColor=Color.FromArgb(245,248,252),ForeColor=Color.FromArgb(28,40,64),AutoScaleMode=AutoScaleMode.Dpi};
         f.FormClosed+=(_,_)=>settings=null;
-        T Add<T>(T c,int x,int y,int w,int h=32) where T:Control{c.SetBounds(x,y,w,h);f.Controls.Add(c);return c;}
+        T Add<T>(T c,int x,int y,int w,int h=32) where T:Control{if(c is Button btn){btn.FlatStyle=FlatStyle.Flat;btn.FlatAppearance.BorderSize=0;btn.Cursor=Cursors.Hand;if(btn.BackColor!=Accent)btn.BackColor=Color.FromArgb(225,233,246);}
+            c.SetBounds(x,y,w,h);f.Controls.Add(c);return c;}
         CheckBox Flag(string s,int y,bool on)=>Add(new CheckBox{Text=s,Checked=on},24,y,465);
         Add(new Label{Text="Win + Shift + S    한 번 캡처  /  두 번 녹화",ForeColor=Accent,Font=new Font(f.Font,FontStyle.Bold)},24,20,465);
         var direct=Flag("캡처 직후 편집기 열기",61,Opt.Direct);
-        var notify=Flag("우측 하단 알림 표시  (바로 편집 시 사진 알림 생략)",97,Opt.Notify);
+        var notify=Flag("바로 편집이 꺼져 있을 때 미리보기 표시",97,Opt.Notify);
         var close=Flag("편집기에서 Ctrl+C로 복사에 성공하면 창 닫기",133,Opt.CloseCopy);
-        var save=Flag("캡처 원본 자동 저장",169,Opt.AutoSave);
+        var save=Flag("이미지 복사에 성공하면 편집본도 파일로 저장",169,Opt.AutoSave);
         var folder=Add(new TextBox{Text=Opt.Folder},24,211,360);
         Add(new Button{Text="경로 선택"},390,208,96).Click+=(_,_)=>{using var d=new FolderBrowserDialog{SelectedPath=folder.Text};if(d.ShowDialog()==DialogResult.OK)folder.Text=d.SelectedPath;};
         var fmt=Add(new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList},24,256,98);fmt.Items.AddRange(["PNG","JPG"]);fmt.SelectedIndex=Opt.Jpg?1:0;
@@ -292,7 +333,7 @@ class App:ApplicationContext {
         using var key=Registry.CurrentUser.OpenSubKey(run);
         var startup=Flag("Windows 로그인 시 실행",300,key?.GetValue("CaptureFlow")!=null);
         var update=Flag("GitHub 자동 업데이트  (편집·녹화 중에는 보류)",336,Opt.Update);
-        Add(new Label{Text="녹화 종료는 Win + Shift + S를 다시 누르세요.\n설정은 트레이 아이콘을 두 번 클릭해 열 수 있습니다.",ForeColor=Color.DimGray},24,384,465,62);
+        Add(new Label{Text=(alternate?"게임 캡처   Ctrl + Shift + F11":"Ctrl + Shift + F11 등록 실패 · 다른 앱과 충돌 가능")+"\n녹화 중에는 같은 단축키를 한 번 누르면 종료됩니다.",ForeColor=Color.DimGray},24,384,465,62);
         var cancel=Add(new Button{Text="취소",DialogResult=DialogResult.Cancel},250,453,100,40);
         cancel.Click+=(_,_)=>f.Close();f.CancelButton=cancel;
         var apply=Add(new Button{Text="저장",BackColor=Accent,ForeColor=Color.White,FlatStyle=FlatStyle.Flat},360,453,126,40);
