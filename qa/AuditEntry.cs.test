@@ -264,7 +264,14 @@ static class AuditEntry {
             var f=Read<Form>(app,"settings");
             var cards=f.Controls.OfType<Panel>().SelectMany(p=>p.Controls.OfType<FlowCard>()).ToArray();
             Check("settings-groups",cards.Length==4&&cards.All(p=>p.Controls.Cast<Control>().All(c=>p.ClientRectangle.Contains(c.Bounds))));
-            Check("settings-buttons",f.Controls.OfType<Panel>().SelectMany(p=>p.Controls.OfType<FlowAction>()).Count(c=>c.Parent.ClientRectangle.Contains(c.Bounds))==2);
+            var footer=f.Controls.OfType<Panel>().Single(p=>p.Dock==DockStyle.Bottom);
+            var actions=footer.Controls.OfType<FlowAction>().ToArray();
+            Check("settings-buttons",actions.Length==2&&actions.All(c=>footer.ClientRectangle.Contains(c.Bounds))&&
+                actions.Any(c=>c.Text=="취소")&&actions.Any(c=>c.Text=="설정 저장")&&!actions[0].Bounds.IntersectsWith(actions[1].Bounds));
+            var body=f.Controls.OfType<Panel>().Single(p=>p.Dock==DockStyle.Fill);
+            var game=body.Controls.OfType<FlowAction>().Single(c=>c.Text.Contains("관리자"));
+            Check("game-button",body.ClientRectangle.Contains(game.Bounds)&&game.Enabled!=GameCompatibility.IsElevated&&
+                !body.Controls.Cast<Control>().Any(c=>c!=game&&c.Bounds.IntersectsWith(game.Bounds)));
 
             Call(f,"ProcessDialogKey",Keys.Escape);Pump();
             Check("escape-settings",f.IsDisposed);f.Close();
