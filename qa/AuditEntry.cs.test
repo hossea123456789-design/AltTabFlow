@@ -243,9 +243,18 @@ static class AuditEntry {
                 using var preview=mask.Shape();
                 var output=mask.Extract(source);
                 if(output!=null){
-                    for(int y=0;y<r.Height;y+=7)for(int x=0;x<r.Width;x+=7)
-                        if(preview.IsVisible(r.Left+x+.5f,r.Top+y+.5f)!=(output.GetPixel(x,y).A==255))
-                            throw new Exception($"preview mismatch {x},{y}");
+                    // Render with the same device clip as the selector. IsVisible(float)
+                    // can round a half-integer query to the next pixel at jagged edges.
+                    using var view=new Bitmap(source.Width,source.Height);
+                    using(var g=Graphics.FromImage(view)){
+                        g.SetClip(preview,System.Drawing.Drawing2D.CombineMode.Intersect);
+                        g.DrawImage(source,r,r,GraphicsUnit.Pixel);
+                    }
+                    for(int y=0;y<r.Height;y++)for(int x=0;x<r.Width;x++){
+                        var a=view.GetPixel(r.Left+x,r.Top+y);
+                        var b=output.GetPixel(x,y);
+                        if(a.ToArgb()!=b.ToArgb())throw new Exception($"preview mismatch {x},{y}: {a} vs {b}");
+                    }
                 }
                 return output;
             }
@@ -266,7 +275,9 @@ static class AuditEntry {
             using var line=Cut(new(6,6),new(80,80),new(120,120));
             Check("no-empty-cut",line==null);
             Check("lasso-clipboard",App.Copy(u)&&Clipboard.ContainsImage()&&Clipboard.ContainsData("PNG"));
-            using var png=Clipboard.GetData("PNG") as MemoryStream;
+            if(!Clipboard.TryGetData<MemoryStream>("PNG",out var bytes))throw new Exception("PNG absent");
+            using var png=bytes;
+            png.Position=0;
             using var pasted=new Bitmap(png);
             Check("lasso-alpha",pasted.GetPixel(90,60).A==0&&pasted.GetPixel(10,60).A==255);
         });
@@ -276,10 +287,16 @@ static class AuditEntry {
             void Send(string method,int x,int y)=>Call(sel,method,new MouseEventArgs(MouseButtons.Left,1,x,y,0));
             Send("OnMouseDown",70,100);Send("OnMouseMove",140,100);Send("OnMouseMove",210,100);Send("OnMouseUp",220,100);
             Check("lasso-retry",sel.Result==null&&sel.Visible);
-            Send("OnMouseDown",70,100);Send("OnMouseMove",220,100);Send("OnMouseMove",220,185);Pump();
+            using(var background=Graphics.FromImage(Read<Bitmap>(sel,"desktop")))background.Clear(Color.Magenta);
+            Send("OnMouseDown",70,100);Send("OnMouseMove",220,100);Send("OnMouseMove",220,185);
+            // Refresh paint synchronously, without dispatching unrelated real pointer input.
+            sel.Update();
+            var before=Read<Rectangle>(sel,"box");
             Send("OnMouseUp",70,210);Pump();
             using var result=sel.Result;
-            Check("include-mouse-up",result?.Size==new Size(151,111)&&result.GetPixel(12,92).A==255);
+            var pixel=result!=null&&result.Width>12&&result.Height>92?result.GetPixel(12,92):Color.Empty;
+            Check("include-mouse-up",before==new Rectangle(70,100,151,86)&&result?.Size==new Size(151,111)&&pixel.ToArgb()==Color.Magenta.ToArgb(),
+                $"before={before} result={result?.Size} pixel={pixel}");
         });
         Trial("explicit-save",()=>{
             App.Opt.Direct=true;App.Opt.AutoSave=true;App.Opt.Jpg=false;
