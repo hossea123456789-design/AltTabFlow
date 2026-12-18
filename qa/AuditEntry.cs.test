@@ -38,6 +38,20 @@ static class AuditEntry {
         Pump();
     }
     static void EditorTests(){
+        Trial("game-startup",()=>{
+            foreach(bool start in new[]{false,true})foreach(bool admin in new[]{false,true}){
+                var reg=ElevatedStartup.UseRegistryRun(start,admin);
+                var task=ElevatedStartup.UseElevatedTask(start,admin);
+                Check($"startup-{start}-{admin}",(reg||task)==start&&!(reg&&task)&&task==(start&&admin));
+            }
+            Check("protected-startup",ElevatedStartup.ProtectedInstallPath.StartsWith(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles)+Path.DirectorySeparatorChar));
+            Check("unique-task",ElevatedStartup.TaskName("S-1-5-21-1")!=ElevatedStartup.TaskName("S-1-5-21-2"));
+            using var mutex=new Mutex(false);
+            bool asked=false;
+            Check("takeover-signal",GameCompatibility.TakeOver(mutex,()=>asked=true)&&asked);
+            mutex.ReleaseMutex();
+            Check("bad-helper-args",ElevatedStartup.RunHelper(["--startup-task","bad"])==2);
+        });
         Trial("toolbar",()=>{
             using var e=Open();
             var row=Read<ToolStrip>(e,"bar");
@@ -142,6 +156,14 @@ static class AuditEntry {
             Check("double-chord",Read<int>(sel,"mode")==4);
             Log("overlay-in-foreground",GetForegroundWindow()==sel.Handle);
             sel.Close();Pump();
+        });
+        Trial("topmost-game",()=>{
+            using var game=new Form{TopMost=true,Size=new Size(640,480)};
+            game.Show();game.Activate();Pump();
+            Shortcut();Pump(340);
+            var sel=Read<Selector>(app,"picker");
+            Check("topmost-selector",sel?.Visible==true&&sel.TopMost&&GetForegroundWindow()==sel.Handle);
+            sel?.Close();game.Close();Pump();
         });
         Trial("slow-ui",()=>{
             // Let the UI be busy for longer than the low-level hook timeout.

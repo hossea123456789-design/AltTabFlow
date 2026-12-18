@@ -32,7 +32,8 @@ static class SafeFiles {
             var path=Path.Combine(Options.Home,"Remove.cmd");
             if(!File.Exists(path))return;
             var old=Encoding.UTF8.GetBytes(File.ReadAllText(path).Replace("\r\n","\n"));
-            if(Convert.ToHexString(SHA256.HashData(old))!="EC6C05E6E0ACFB38BB2DA7DC44927C1766A55118FFD205239E0901D04370E3C5")return;
+            var hash=Convert.ToHexString(SHA256.HashData(old));
+            if(hash!="9C41A84672893DC2A7F20A68A783FFC96D169A6DD4D842F9D6D3D4C3059EFC4B"&&hash!="EC6C05E6E0ACFB38BB2DA7DC44927C1766A55118FFD205239E0901D04370E3C5")return;
             using var script=typeof(App).Assembly.GetManifestResourceStream("CaptureFlow.Remove.cmd");
             if(script!=null)Write(path,s=>script.CopyTo(s));
         }catch(IOException){}catch(UnauthorizedAccessException){}

@@ -1,8 +1,15 @@
-# CaptureFlow 0.1.4
+# CaptureFlow 0.1.5
 
 Windows 10 2004 이상 또는 Windows 11 x64용 캡처·편집·녹화 도구입니다. AltTabFlow와 별도 프로그램이며 동시에 사용할 수 있습니다.
 
-[설치 ZIP](https://github.com/hossea123456789-design/AltTabFlow/releases/download/captureflow-v0.1.4/CaptureFlow-Setup.zip) · [배포 기록](https://github.com/hossea123456789-design/AltTabFlow/releases/tag/captureflow-v0.1.4) · [소스](https://github.com/hossea123456789-design/AltTabFlow/tree/captureflow)
+[설치 ZIP](https://github.com/hossea123456789-design/AltTabFlow/releases/download/captureflow-v0.1.5/CaptureFlow-Setup.zip) · [배포 기록](https://github.com/hossea123456789-design/AltTabFlow/releases/tag/captureflow-v0.1.5) · [소스](https://github.com/hossea123456789-design/AltTabFlow/tree/captureflow)
+
+## 0.1.5 게임 호환
+
+- 메이플스토리에서 기본 캡처가 뜨면 CaptureFlow 트레이 메뉴의 **게임 호환 · 관리자 권한으로 다시 시작**을 선택하고 Windows 권한 요청을 승인하세요. 취소하면 기존 앱이 유지됩니다. 설정을 저장하고 편집과 녹화를 끝낸 뒤 실행하세요.
+- 로그인할 때도 적용하려면 설정에서 **로그인 시 실행**과 **관리자 권한으로 실행**을 켜고 저장합니다. 현재 사용자용 작업 스케줄러에 등록되며 실행 파일은 Program Files 아래 사용자별 보호 폴더에 복사됩니다. 등록만으로 현재 프로세스의 권한은 바뀌지 않습니다. 관리자 권한 자동 실행은 기본 해제입니다.
+- 일반 자동 시작과 관리자 자동 시작은 동시에 등록하지 않습니다. 제거는 트레이에서 종료한 뒤 설치 폴더의 Remove.cmd를 실행합니다. 관리자 자동 실행 등록을 해제할 때 Windows 확인이 필요할 수 있습니다.
+- 캡처 직후 선택 창을 최상단으로 다시 올립니다. 설정에서 최근 선택 창 활성화 결과를 볼 수 있습니다. 독점 전체 화면과 캡처가 제한된 콘텐츠에서는 작동이 달라질 수 있습니다.
 
 ## 0.1.4 변경 사항
 

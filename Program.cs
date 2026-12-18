@@ -47,7 +47,7 @@ class Options {
         return Path.Combine(Folder,"Capture_"+DateTime.Now.ToString("yyyyMMdd_HHmmss_fff")+"_"+Guid.NewGuid().ToString("N")[..4]+ext);
     }
 }
-class App:ApplicationContext {
+partial class App:ApplicationContext {
     public static Options Opt;
     public static App Current;
     public static readonly Color Accent=Color.FromArgb(25,93,190);
@@ -60,6 +60,11 @@ class App:ApplicationContext {
     }
     public static void SaveImage(Bitmap b,string file)=>SafeFiles.Image(b,file,true);
     [STAThread] static int Main(string[] args){
+        if(args.FirstOrDefault()=="--startup-task")return ElevatedStartup.RunHelper(args);
+        if(args.FirstOrDefault()=="--remove-startup"){
+            try{return (!ElevatedStartup.IsInstalled&&!File.Exists(ElevatedStartup.ProtectedInstallPath))||ElevatedStartup.Configure(null,false,true)?0:1;}
+            catch(Exception e){Warn(e.Message);return 1;}
+        }
         if(args.FirstOrDefault()=="--apply-update")return Updates.Apply(args);
         bool upgraded=args.Length==2&&args[0]=="--updated";
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
@@ -67,7 +72,9 @@ class App:ApplicationContext {
         Application.SetDefaultFont(new Font("Malgun Gothic",10));
         if(args.Contains("--test"))return Tests.Run();
         using var mutex=new Mutex(true,@"Local\CaptureFlow.Desktop",out bool first);
-        if(!first){Warn("이미 실행 중입니다. 작업 표시줄의 숨겨진 아이콘에서 CaptureFlow를 열 수 있습니다.");return 0;}
+        if(!first&&args.Contains("--takeover")){
+            if(!AcceptTakeover(args,mutex)){Warn("관리자 모드로 전환하지 못했습니다. 기존 실행 상태를 확인하세요.");return 2;}
+        }else if(!first){Warn("이미 실행 중입니다. 작업 표시줄의 숨겨진 아이콘에서 CaptureFlow를 열 수 있습니다.");return 0;}
         Opt=Options.Load();Drafts.Cleanup();
         SafeFiles.RefreshLegacyUninstaller();
         if(!upgraded)Updates.Cleanup();
@@ -197,6 +204,7 @@ class App:ApplicationContext {
         var menu=FlowUI.Menu();
         void Item(string t,Action a)=>menu.Items.Add(t,null,(_,_)=>Safe(a));
         Item("새 캡처    Win + Shift + S",()=>Start(false));
+        Item(GameCompatibility.IsElevated?"게임 호환 관리자 모드 켜짐":"게임 호환 · 관리자 권한으로 다시 시작",GameRestart);
         Item("단축키 다시 연결",RefreshShortcut);
         Item("영역 녹화    두 번 누르기",()=>Start(true));
         Item("녹화 종료",()=>recorder?.Stop());
@@ -262,7 +270,7 @@ class App:ApplicationContext {
                     }
                 }finally{Restore();}
             }));
-            sel.Show();sel.Activate();
+            sel.Show();sel.Activate();RaisePicker(sel);
         }catch(Exception ex){picker?.Dispose();picker=null;Restore();Warn(ex.Message);}
         finally{starting=false;}
     }
@@ -316,7 +324,7 @@ class App:ApplicationContext {
     }
     public void Settings(){
         if(settings!=null){settings.Activate();return;}
-        var f=settings=new Form{Text="CaptureFlow   ·   설정",StartPosition=FormStartPosition.CenterScreen,ClientSize=new Size(734,534),FormBorderStyle=FormBorderStyle.Sizable,MaximizeBox=true,AutoScaleMode=AutoScaleMode.Dpi,AutoScaleDimensions=new SizeF(96,96)};
+        var f=settings=new Form{Text="CaptureFlow   ·   설정",StartPosition=FormStartPosition.CenterScreen,ClientSize=new Size(734,588),FormBorderStyle=FormBorderStyle.Sizable,MaximizeBox=true,AutoScaleMode=AutoScaleMode.Dpi,AutoScaleDimensions=new SizeF(96,96)};
         FlowUI.Style(f);
         f.FormClosed+=(_,_)=>settings=null;
         var foot=new Panel{Dock=DockStyle.Bottom,Width=f.ClientSize.Width,Height=68,BackColor=FlowUI.Panel};
@@ -342,11 +350,15 @@ class App:ApplicationContext {
         Note(quick,"Ctrl + Shift + F11",18,115,198,26,FlowUI.Ink,12,true);
         Note(quick,alternate?"게임용 보조 단축키":"등록 실패 · 다른 앱과 충돌",18,143,200,23,alternate?FlowUI.Muted:FlowUI.Red,9);
         Note(quick,"녹화 중 한 번 누르면 종료",18,171,200,24,FlowUI.Muted,9);
-        var sys=Card(20,310,226,134,"시스템");
+        var sys=Card(20,310,226,188,"시스템");
         const string run=@"Software\Microsoft\Windows\CurrentVersion\Run";
         using var key=Registry.CurrentUser.OpenSubKey(run);
-        var startup=Flag(sys,"로그인 시 실행",44,key?.GetValue("CaptureFlow")!=null);
-        var update=Flag(sys,"자동 업데이트",83,Opt.Update);
+        bool hadTask=ElevatedStartup.IsInstalled;
+        var startup=Flag(sys,"로그인 시 실행",41,hadTask||key?.GetValue("CaptureFlow")!=null);
+        var elevated=Flag(sys,"관리자 권한으로 실행",84,hadTask);
+        elevated.Enabled=startup.Checked;
+        startup.CheckedChanged+=(_,_)=>{elevated.Enabled=startup.Checked;if(!startup.Checked)elevated.Checked=false;};
+        var update=Flag(sys,"자동 업데이트",127,Opt.Update);
         var edit=Card(260,88,450,191,"캡처 및 편집");
         var direct=Flag(edit,"캡처 직후 편집기 열기",41,Opt.Direct);
         var notify=Flag(edit,"편집기를 열지 않을 때 미리보기 표시",76,Opt.Notify);
@@ -360,6 +372,9 @@ class App:ApplicationContext {
         Note(files,"두 번 누르는 간격 (ms)",145,97,185,32,FlowUI.Muted);
         var delay=Put(files,new NumericUpDown{AccessibleName="녹화 단축키 간격",BackColor=FlowUI.High,ForeColor=FlowUI.Ink,Minimum=200,Maximum=1200,Increment=50,Value=Math.Clamp(Opt.Interval,200,1200)},338,101,94,30);
         Note(body,"캡처한 원본은 클립보드에만 자동 복사됩니다.",270,28,440,34,FlowUI.Muted);
+        var compat=Put(body,new FlowAction{Text=GameCompatibility.IsElevated?"관리자 모드 실행 중":"관리자 권한으로 다시 시작",Enabled=!GameCompatibility.IsElevated,BackColor=FlowUI.High},260,457,218,41);
+        compat.Click+=(_,_)=>Safe(GameRestart);
+        Note(body,"최근 캡처   "+lastCapture,488,458,232,40,FlowUI.Muted,9);
         var cancel=Put(foot,new FlowAction{Text="취소",DialogResult=DialogResult.Cancel},foot.Width-244,14,94,40);
         cancel.Click+=(_,_)=>f.Close();f.CancelButton=cancel;
         var apply=Put(foot,new FlowAction{Text="설정 저장",BackColor=FlowUI.Mint},foot.Width-138,14,116,40);
@@ -372,10 +387,19 @@ class App:ApplicationContext {
             using var k=Registry.CurrentUser.CreateSubKey(run);
             var prior=k.GetValue("CaptureFlow",null,RegistryValueOptions.DoNotExpandEnvironmentNames);
             var kind=prior==null?RegistryValueKind.String:k.GetValueKind("CaptureFlow");
-            if(startup.Checked)k.SetValue("CaptureFlow","\""+Environment.ProcessPath+"\"");else k.DeleteValue("CaptureFlow",false);
-            try{next.Save();}
-            catch{
+            bool wantTask=ElevatedStartup.UseElevatedTask(startup.Checked,elevated.Checked);
+            if(wantTask!=hadTask&&!ElevatedStartup.Configure(f,wantTask))return;
+            try{
+                if(ElevatedStartup.UseRegistryRun(startup.Checked,elevated.Checked)){
+                    var normal=Path.Combine(Options.Home,"CaptureFlow.exe");
+                    var path=Environment.ProcessPath;
+                    if(string.Equals(path,ElevatedStartup.ProtectedInstallPath,StringComparison.OrdinalIgnoreCase)&&File.Exists(normal))path=normal;
+                    k.SetValue("CaptureFlow","\""+path+"\"");
+                }else k.DeleteValue("CaptureFlow",false);
+                next.Save();
+            }catch{
                 if(prior==null)k.DeleteValue("CaptureFlow",false);else k.SetValue("CaptureFlow",prior,kind);
+                if(wantTask!=hadTask)ElevatedStartup.Configure(f,hadTask);
                 throw;
             }
             Opt=next;f.Close();
