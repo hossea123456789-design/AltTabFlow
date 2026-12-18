@@ -1,0 +1,252 @@
+using System.Reflection;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Drawing.Imaging;
+using Windows.Storage;
+
+// Compiled only on the disposable QA runner, never linked into a release.
+static class AuditEntry {
+    const BindingFlags Flags=BindingFlags.Instance|BindingFlags.NonPublic|BindingFlags.Public;
+    static object Call(object obj,string name,params object[] args)=>obj.GetType().GetMethods(Flags).First(m=>m.Name==name&&m.GetParameters().Length==args.Length).Invoke(obj,args);
+    static T Read<T>(object obj,string name)=>(T)obj.GetType().GetField(name,Flags).GetValue(obj);
+    static void Pump(int ms=75){
+        var timer=Stopwatch.StartNew();
+        do{Application.DoEvents();Thread.Sleep(5);}while(timer.ElapsedMilliseconds<ms);
+    }
+    static void Key(Editor editor,Keys key)=>Call(editor,"ProcessCmdKey",new Message(),key);
+    static void Mouse(Editor e,string method,int x,int y)=>Call(e,method,Read<PictureBox>(e,"canvas"),new MouseEventArgs(MouseButtons.Left,1,x,y,0));
+    static Bitmap Blue(int w=200,int h=100){
+        var b=new Bitmap(w,h);
+        using var g=Graphics.FromImage(b);g.Clear(Color.Blue);
+        return b;
+    }
+    static Editor Open(){
+        var e=new Editor(Blue());e.Show();Pump();return e;
+    }
+    static int failed;
+    static void Log(string id,object data)=>Console.WriteLine("QA|"+id+"="+data);
+    static void Check(string id,bool good,string detail=""){
+        if(!good)failed++;
+        Log(id,(good?"PASS":"FAIL")+" "+detail);
+    }
+    static void Trial(string id,Action act){
+        try{act();}catch(Exception e){failed++;Log(id,"ERROR "+e.GetBaseException());}
+    }
+    static void Drag(Selector sel,int a,int b,int c,int d){
+        foreach(var t in new[]{("OnMouseDown",a,b),("OnMouseMove",c,d),("OnMouseUp",c,d)})
+            Call(sel,t.Item1,new MouseEventArgs(MouseButtons.Left,1,t.Item2,t.Item3,0));
+        Pump();
+    }
+    static void EditorTests(){
+        Trial("esc",()=>{
+            using var below=Open();using var e=Open();
+            Key(e,Keys.S);Key(e,Keys.Escape);Pump();
+            Check("escape-editor-only",e.IsDisposed&&!below.IsDisposed);
+        });
+        foreach(var early in new[]{false,true})Trial("copy",()=>{
+            Clipboard.Clear();App.Opt.CloseCopy=true;
+            using var e=Open();
+            Key(e,Keys.B);Mouse(e,"Begin",20,10);Mouse(e,"MovePen",100,80);
+            if(!early)Mouse(e,"End",100,80);
+            Key(e,Keys.Control|Keys.C);Pump();
+            using var b=Clipboard.GetImage() as Bitmap;
+            var c=b?.GetPixel(50,40)??Color.Empty;
+            Check(early?"mask-copy-before-mouse-up":"mask-copy-after-mouse-up",c.R>170||(!e.IsDisposed&&b==null),"editorClosed="+e.IsDisposed+" pixel="+c);
+        });
+        Trial("esc-drawing",()=>{
+            using var e=Open();Clipboard.SetText("test-marker");
+            Key(e,Keys.P);Mouse(e,"Begin",1,1);Mouse(e,"MovePen",5,5);
+            Key(e,Keys.Escape);Pump();
+            Check("escape-keeps-clipboard",e.IsDisposed&&Clipboard.GetText()=="test-marker");
+        });
+        Trial("keep-window",()=>{
+            App.Opt.CloseCopy=false;
+            using var e=Open();Key(e,Keys.Control|Keys.C);Pump();
+            Check("copy-keeps-editor",!e.IsDisposed&&Clipboard.ContainsImage());
+            App.Opt.CloseCopy=true;
+        });
+        Trial("crop",()=>{
+            using var e=Open();Key(e,Keys.X);Mouse(e,"Begin",150,80);Mouse(e,"End",10,20);
+            using var b=(Bitmap)Call(e,"Flatten");
+            Check("reverse-crop",b.Size==new Size(140,60),b.Size.ToString());
+            Key(e,Keys.Control|Keys.Z);using var normal=(Bitmap)Call(e,"Flatten");
+            Key(e,Keys.Control|Keys.Y);using var redo=(Bitmap)Call(e,"Flatten");
+            Key(e,Keys.Control|Keys.R);using var reset=(Bitmap)Call(e,"Flatten");
+            Check("crop-undo-redo-reset",normal.Width==200&&redo.Width==140&&reset.Width==200);
+        });
+    }
+    static void DiskTests(){
+        Trial("image-write",()=>{
+            var p=Path.GetFullPath("partial.png");
+            File.WriteAllText(p,"preserve");
+            var disposed=Blue();disposed.Dispose();
+            try{App.SaveImage(disposed,p);}catch(Exception ex){Log("simulated-encode-failure",ex.GetType().Name);}
+            Check("prior-image-preserved",File.ReadAllText(p)=="preserve","length="+new FileInfo(p).Length);
+        });
+        Trial("unsupported",()=>{
+            using var b=Blue();
+            try{App.SaveImage(b,"out.zzz");}catch(ArgumentException){}catch(NotSupportedException){}
+            Check("unknown-extension-rejected",!File.Exists("out.zzz"));
+        });
+        Trial("config",()=>{
+            var cfg=new Options{Update=false,AutoSave=false,Notify=false,Direct=false,Jpg=true,Folder=Environment.CurrentDirectory};
+            cfg.Save();var fresh=Options.Load();
+            Check("settings-roundtrip",fresh.Jpg&&!fresh.AutoSave&&!fresh.Update&&!fresh.Direct&&!fresh.Notify);
+            cfg.Save();File.WriteAllText(Path.Combine(Options.Home,"settings.json"),"{invalid-");
+            var fallback=Options.Load();
+            Check("settings-retain-privacy-after-damage",!fallback.AutoSave&&!fallback.Update,"save="+fallback.AutoSave+" update="+fallback.Update);
+            File.WriteAllText(Path.Combine(Options.Home,"settings.json.bak"),"bad");
+            var safe=Options.Load();
+            Check("all-settings-corrupt",!safe.AutoSave&&!safe.Update);
+            cfg.Save();App.Opt=cfg;
+        });
+    }
+    [DllImport("user32.dll")]static extern void keybd_event(byte code,byte scan,uint flags,nuint extra);
+    [DllImport("user32.dll")]static extern IntPtr GetForegroundWindow();
+    static void Shortcut(){
+        foreach(byte k in new byte[]{91,160,83})keybd_event(k,0,0,0);
+        foreach(byte k in new byte[]{83,160,91})keybd_event(k,0,2,0);
+    }
+    static void DesktopTests(){
+        using var app=(App)Activator.CreateInstance(typeof(App),true);
+        App.Current=app;
+        Read<Control>(app,"dispatch").BeginInvoke((Action)(()=>{
+            try{DesktopChecks(app);}
+            finally{app.Quit(true);}
+        }));
+        Application.Run(app);
+    }
+    static void DesktopChecks(App app){
+        Check("hook-installed",Read<IntPtr>(app,"hook")!=0);
+        Trial("shortcut",()=>{
+            Shortcut();Pump(180);
+            var sel=Read<Selector>(app,"picker");
+            if(sel==null){Check("system-chord",false,"desktop may be non-interactive");return;}
+            Check("single-chord",sel.Visible&&Read<int>(sel,"mode")==0);
+            Shortcut();Pump(160);
+            Check("double-chord",Read<int>(sel,"mode")==4);
+            Log("overlay-in-foreground",GetForegroundWindow()==sel.Handle);
+            sel.Close();Pump();
+        });
+        Trial("slow-ui",()=>{
+            // Let the UI be busy for longer than the low-level hook timeout.
+            var send=Task.Run(()=>{Thread.Sleep(100);Shortcut();});
+            Thread.Sleep(1450);send.Wait(TimeSpan.FromSeconds(2));Pump(400);
+            var first=Read<Selector>(app,"picker");
+            Check("chord-during-ui-stall",first!=null);
+            first?.Close();Pump(250);
+            Shortcut();Pump(350);
+            var second=Read<Selector>(app,"picker");
+            Check("chord-after-ui-stall",second!=null);
+            second?.Close();Pump();
+        });
+        Trial("timing",()=>{
+            Call(app,"Trigger",1000L);Pump();
+            var s=Read<Selector>(app,"picker");Call(app,"Trigger",1451L);
+            Check("outside-window",Read<int>(s,"mode")==0);
+            s.Close();Pump();Call(app,"Trigger",2000L);Pump();s=Read<Selector>(app,"picker");
+            Call(app,"Trigger",2450L);
+            Check("timing-boundary",Read<int>(s,"mode")==4);
+            s.Close();Pump();
+        });
+        Trial("selection",()=>{
+            using var sel=new Selector(false);sel.Show();Pump();
+            Drag(sel,300,210,100,100);using var result=sel.Result;
+            Check("reverse-selection",result?.Size==new Size(200,110));
+            using var rec=new Selector(true);rec.Show();Pump();Drag(rec,50,50,151,139);
+            Check("even-video-size",rec.Area.Size==new Size(100,88));
+        });
+        Trial("toast",()=>{
+            App.Opt.Direct=false;App.Opt.Notify=true;App.Opt.AutoSave=false;
+            Call(app,"Receive",Blue());Pump();
+            var popup=Read<Form>(app,"toast");Check("popup-visible",popup?.Visible==true);
+            Check("popup-blocks-update",app.Busy);
+            if(popup!=null)Call(popup.Controls.OfType<Label>().First(),"OnClick",EventArgs.Empty);
+            Pump();
+            var edit=Application.OpenForms.OfType<Editor>().FirstOrDefault();
+            Check("click-preview",edit?.Visible==true);edit?.Close();
+            App.Opt.Notify=false;Call(app,"Receive",Blue());Pump();
+            Check("silent",Read<Form>(app,"toast")==null&&!Application.OpenForms.OfType<Editor>().Any());
+        });
+        Trial("new-capture",()=>{
+            using var e=Open();e.Activate();Pump(200);
+            Key(e,Keys.Control|Keys.N);Pump(250);
+            var sel=Read<Selector>(app,"picker");
+            Check("new-hides-origin",!e.Visible||e.WindowState==FormWindowState.Minimized);
+            Call(sel,"ProcessCmdKey",new Message(),Keys.Escape);Pump(350);
+            Check("escape-selector",sel.IsDisposed&&Read<Selector>(app,"picker")==null,
+                $"disposed={sel.IsDisposed}, picker={Read<Selector>(app,"picker")!=null}, visible={sel.Visible}");
+            Check("cancel-restores-editor",e.Visible&&e.WindowState!=FormWindowState.Minimized,
+                $"visible={e.Visible} disposed={e.IsDisposed} state={e.WindowState}");
+        });
+        Trial("ocr-window",()=>{
+            using var img=new Bitmap(600,160);
+            using(var g=Graphics.FromImage(img)){
+                g.Clear(Color.White);using var font=new Font("Arial",34);g.DrawString("CAPTURE 12345",font,Brushes.Black,24,24);
+            }
+            using var e=new Editor((Bitmap)img.Clone());e.Show();Pump();
+            using var timer=new System.Windows.Forms.Timer{Interval=90};
+            bool closed=false;
+            timer.Tick+=(_,_)=>{
+                var popup=Application.OpenForms.Cast<Form>().FirstOrDefault(f=>f.Text.StartsWith("텍스트 인식"));
+                if(popup==null)return;
+                timer.Stop();
+                Call(popup,"ProcessDialogKey",Keys.Escape);
+                closed=popup.DialogResult==DialogResult.Cancel;
+            };
+            timer.Start();Key(e,Keys.F);
+            var until=Stopwatch.StartNew();
+            while(!closed&&until.ElapsedMilliseconds<12000)Pump();
+            Pump();
+            Check("escape-ocr-only",closed&&!e.IsDisposed&&e.Visible);
+        });
+        Trial("config-window",()=>{
+            app.Settings();Pump();
+            var f=Read<Form>(app,"settings");
+
+            Call(f,"ProcessDialogKey",Keys.Escape);Pump();
+            Check("escape-settings",f.IsDisposed);f.Close();
+        });
+    }
+    static void MediaTests(){
+        Trial("ocr",()=>{
+            using var img=new Bitmap(650,160);
+            using(var g=Graphics.FromImage(img)){
+                g.Clear(Color.White);using var f=new Font("Arial",32);g.DrawString("CAPTURE 12345",f,Brushes.Black,24,30);
+            }
+            var result=Task.Run(()=>Recorder.Scan(img)).WaitAsync(TimeSpan.FromSeconds(25)).GetAwaiter().GetResult();
+            Log("english-ocr-fixture",result.text.Contains("12345"));
+        });
+        foreach(var stopFirst in new[]{false,true})Trial("record",()=>{
+            var output=Path.GetFullPath(stopFirst?"cancel.mp4":"regular.mp4");
+            Task.Run(async ()=>{
+                var r=new Recorder();if(stopFirst)r.Stop();
+                try{
+                    var t=r.Run(new Rectangle(0,0,320,240),output);
+                    if(!stopFirst){
+                        try{await r.WaitReady(t);await Task.Delay(1700);}
+                        finally{r.Stop();}
+                    }
+                    await t.WaitAsync(TimeSpan.FromSeconds(30));
+                }catch(OperationCanceledException) when(stopFirst){}
+                if(stopFirst){
+                    Check("stop-before-first-frame",!File.Exists(output),"file="+File.Exists(output));
+                }else{
+                    var file=await StorageFile.GetFileFromPathAsync(output);
+                    var props=await file.Properties.GetVideoPropertiesAsync();
+                    Check("mp4-stream",props.Width==320&&props.Height==240&&props.Duration.TotalSeconds>0.25,props.Width+"x"+props.Height+" "+props.Duration);
+                }
+            }).GetAwaiter().GetResult();
+        });
+    }
+    [STAThread]public static int Main(){
+        if(Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")!="github-hosted")return 3;
+        var root=Directory.CreateTempSubdirectory("CaptureFlow-QA-").FullName;Environment.CurrentDirectory=root;Options.Home=root;
+        Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+        Application.EnableVisualStyles();Application.SetDefaultFont(new Font("Malgun Gothic",10));
+        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
+        DiskTests();EditorTests();Trial("desktop",DesktopTests);MediaTests();
+        Log("failed",failed);
+        return failed==0?0:1;
+    }
+}

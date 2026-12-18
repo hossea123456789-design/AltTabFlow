@@ -71,7 +71,7 @@ class Editor:Form {
         var widths=new ToolStripDropDownButton("4 px");
         foreach(int w in new[]{1,2,3,4,6,8,12,16,24,36})widths.DropDownItems.Add(w+" px",null,(_,_)=>{thickness=w;widths.Text=w+" px";});
         bar.Items.Add(widths);
-        Btn(commands,"새 캡처",()=>App.Current.Start(false));Btn(commands,"열기",()=>App.Current.Open());
+        Btn(commands,"새 캡처",()=>App.Current.Start(false,this));Btn(commands,"열기",()=>App.Current.Open());
         Btn(commands,"저장",Save);Btn(commands,"복사",()=>Copy(false));Btn(commands,"복사 후 닫기",()=>Copy(true));
         Btn(commands,"텍스트 인식 F",Scan);
         commands.Items.Add(new ToolStripSeparator());
@@ -95,7 +95,7 @@ class Editor:Form {
         var offset=scroll.AutoScrollPosition;
         canvas.Location=new Point(Math.Max(0,(scroll.ClientSize.Width-canvas.Width)/2)+offset.X,Math.Max(0,(scroll.ClientSize.Height-canvas.Height)/2)+offset.Y);
         canvas.Invalidate();
-        status.Text=$"  {r.Width} × {r.Height} px      {zoom:P0}      {buttons[tool].Text}     |     Ctrl+C 복사    Ctrl+S 저장    Ctrl+Z / Y    Ctrl+R 원본";
+        status.Text=$"  {r.Width} × {r.Height} px      {zoom:P0}      {buttons[tool].Text}     |     Ctrl+C 복사    Ctrl+S 저장    Ctrl+Z / Y    Ctrl+R 원본    Esc 닫기";
     }
     void ScaleBy(double factor){fit=false;zoom=Math.Clamp(zoom*factor,.05,8);LayoutCanvas();}
     void Choose(Keys k){
@@ -141,17 +141,26 @@ class Editor:Form {
     }
     void End(object sender,MouseEventArgs e){
         if(live==null)return;
-        MovePen(sender,e);var item=live;live=null;canvas.Capture=false;
+        MovePen(sender,e);
+        FinishStroke();
+    }
+    void FinishStroke(){
+        var item=live;
+        if(item==null)return;
+        live=null;canvas.Capture=false;
         if(item.Key==Keys.X){
             var box=Geo.Box(item.Points[0],item.Points[^1]);
             if(box.Width>0&&box.Height>0){Commit(scene with{Crop=box});Choose(Keys.P);}
         }else Commit(scene with{Marks=[..scene.Marks,item]});
     }
     void Copy(bool close){
+        // The preview is visible before MouseUp. Include it in the committed image.
+        FinishStroke();
         using var b=Flatten();if(!App.Copy(b))return;
         if(close)Close();else status.Text="  편집한 이미지를 복사했습니다.";
     }
     void Save(){
+        FinishStroke();
         using var d=new SaveFileDialog{Filter="PNG|*.png|JPG|*.jpg",FilterIndex=App.Opt.Jpg?2:1,InitialDirectory=App.Opt.Folder,FileName="Edit_"+DateTime.Now.ToString("yyyyMMdd_HHmmss")};
         if(d.ShowDialog()!=DialogResult.OK)return;
         using var b=Flatten();App.SaveImage(b,d.FileName);status.Text="  저장 완료   "+d.FileName;
@@ -163,6 +172,7 @@ class Editor:Form {
     }
     async void Scan(){
         try{
+            FinishStroke();
             using var b=Flatten();status.Text="  텍스트 인식 중…";
             var snapshot=scene;var (text,boxes)=await Recorder.Scan(b);
             if(IsDisposed)return;
@@ -180,16 +190,23 @@ class Editor:Form {
                 }
                 Commit(snapshot with{Marks=marks});f.Close();
             };
-            f.Controls.Add(field);f.Controls.Add(redact);f.Controls.Add(btn);f.ShowDialog(this);
+            var close=new Button{Text="닫기 (Esc)",Dock=DockStyle.Bottom,Height=36,DialogResult=DialogResult.Cancel};
+            f.CancelButton=close;
+            f.Controls.Add(field);f.Controls.Add(redact);f.Controls.Add(btn);f.Controls.Add(close);f.ShowDialog(this);
         }catch(Exception e){if(!IsDisposed){LayoutCanvas();App.Warn(e.Message);}}
     }
     protected override bool ProcessCmdKey(ref Message msg,Keys key){
+        if(key==Keys.Escape){
+            // Do not close a second editor on a key auto-repeat.
+            if((msg.LParam.ToInt64()&0x40000000L)==0)Close();
+            return true;
+        }
         if(buttons.ContainsKey(key)){Choose(key);return true;}
         Action act=key switch{
             Keys.Control|Keys.C=>()=>Copy(App.Opt.CloseCopy),Keys.Control|Keys.S=>Save,
             Keys.Control|Keys.Z=>()=>Travel(undo,redo),Keys.Control|Keys.Y=>()=>Travel(redo,undo),
-            Keys.Control|Keys.R=>ResetAll,Keys.F=>Scan,Keys.Escape=>()=>Choose(Keys.P),
-            Keys.Control|Keys.O=>()=>App.Current.Open(),Keys.Control|Keys.N=>()=>App.Current.Start(false),
+            Keys.Control|Keys.R=>ResetAll,Keys.F=>Scan,
+            Keys.Control|Keys.O=>()=>App.Current.Open(),Keys.Control|Keys.N=>()=>App.Current.Start(false,this),
             _=>null
         };
         if(act==null)return base.ProcessCmdKey(ref msg,key);

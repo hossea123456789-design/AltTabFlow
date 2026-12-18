@@ -11,8 +11,25 @@ using Windows.Graphics.Imaging;
 
 class Recorder {
     volatile bool stop;
+    readonly TaskCompletionSource firstFrame=new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public Task FirstFrame=>firstFrame.Task;
+    public async Task WaitReady(Task encoding){
+        var first=await Task.WhenAny(FirstFrame,encoding).WaitAsync(TimeSpan.FromSeconds(25));
+        await first;
+    }
+    public bool Stopped=>stop;
     public void Stop()=>stop=true;
     public async Task Run(Rectangle rect,string file){
+        if(stop)throw new OperationCanceledException();
+        var stage=Path.Combine(Path.GetDirectoryName(file),".captureflow-"+Guid.NewGuid().ToString("N")+".mp4");
+        try{
+            await Encode(rect,stage);
+            File.Move(stage,file);
+        }finally{
+            try{File.Delete(stage);}catch(IOException){}catch(UnauthorizedAccessException){}
+        }
+    }
+    async Task Encode(Rectangle rect,string file){
         const int fps=20;
         uint w=(uint)rect.Width,h=(uint)rect.Height;
         var raw=VideoEncodingProperties.CreateUncompressed(MediaEncodingSubtypes.Bgra8,w,h);
@@ -26,10 +43,11 @@ class Recorder {
         using var g=Graphics.FromImage(bmp);
         source.SampleRequested+=(_,a)=>{
             try{
-                if(stop&&count>0){a.Request.Sample=null;return;}
+                if(stop){a.Request.Sample=null;return;}
                 if(!clock.IsRunning)clock.Start();
                 var wait=(int)(count*1000L/fps-clock.ElapsedMilliseconds);
                 if(wait>0)Thread.Sleep(wait);
+                if(stop){a.Request.Sample=null;return;}
                 var time=clock.Elapsed;
                 g.CopyFromScreen(rect.Location,Point.Empty,rect.Size);
                 var bytes=Pixels(bmp,PixelFormat.Format32bppRgb);
@@ -37,6 +55,7 @@ class Recorder {
                 sample.Duration=TimeSpan.FromSeconds(1d/fps);
                 count=Math.Max(count+1,(int)(time.TotalSeconds*fps)+1);
                 a.Request.Sample=sample;
+                firstFrame.TrySetResult();
             }catch(Exception ex){error=ex;a.Request.Sample=null;}
         };
         var profile=MediaEncodingProfile.CreateMp4(VideoEncodingQuality.HD1080p);
@@ -47,9 +66,12 @@ class Recorder {
         var output=await folder.CreateFileAsync(Path.GetFileName(file),CreationCollisionOption.FailIfExists);
         using var stream=await output.OpenAsync(FileAccessMode.ReadWrite);
         var transcoder=new MediaTranscoder();
-        var job=await transcoder.PrepareMediaStreamSourceTranscodeAsync(source,stream,profile);
-        if(!job.CanTranscode)throw new Exception(job.FailureReason.ToString());
-        await job.TranscodeAsync();
+        try{
+            var job=await transcoder.PrepareMediaStreamSourceTranscodeAsync(source,stream,profile);
+            if(!job.CanTranscode)throw new Exception(job.FailureReason.ToString());
+            await job.TranscodeAsync();
+        }catch(Exception) when(stop&&count==0&&error==null){throw new OperationCanceledException();}
+        if(stop&&count==0&&error==null)throw new OperationCanceledException();
         if(error!=null)throw error;
         if(count==0||stream.Size<256)throw new Exception("영상 프레임이 없습니다.");
     }
