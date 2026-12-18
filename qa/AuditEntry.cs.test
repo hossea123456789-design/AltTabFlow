@@ -234,6 +234,53 @@ static class AuditEntry {
             using var rec=new Selector(true);rec.Show();Pump();Drag(rec,50,50,151,139);
             Check("even-video-size",rec.Area.Size==new Size(100,88));
         });
+        Trial("freehand",()=>{
+            using var source=Blue(260,240);
+            source.SetPixel(135,118,Color.Lime);
+            Bitmap Cut(params Point[] points){
+                var r=Rectangle.FromLTRB(points.Min(p=>p.X),points.Min(p=>p.Y),points.Max(p=>p.X)+1,points.Max(p=>p.Y)+1);
+                var mask=new FreehandMask(points,r);
+                using var preview=mask.Shape();
+                var output=mask.Extract(source);
+                if(output!=null){
+                    for(int y=0;y<r.Height;y+=7)for(int x=0;x<r.Width;x+=7)
+                        if(preview.IsVisible(r.Left+x+.5f,r.Top+y+.5f)!=(output.GetPixel(x,y).A==255))
+                            throw new Exception($"preview mismatch {x},{y}");
+                }
+                return output;
+            }
+            // Nested loops in both directions. The old Alternate fill omitted the middle.
+            foreach(bool reverse in new[]{true,false}){
+                Point[] inner=[new(90,85),new(180,85),new(180,165),new(90,165),new(90,85)];
+                if(reverse)Array.Reverse(inner);
+                Point[] loop=[new(30,20),new(225,20),new(225,205),new(30,205),new(30,20),..inner,new(30,20)];
+                using var b=Cut(loop);
+                Check("nested-filled-"+reverse,b.GetPixel(105,98).ToArgb()==Color.Lime.ToArgb());
+            }
+            using var twice=Cut(new(20,20),new(210,20),new(210,190),new(20,190),new(20,20),new(210,20),new(210,190),new(20,190));
+            Check("double-loop",twice.GetPixel(70,60).A==255);
+            using var bow=Cut(new(20,20),new(190,180),new(20,180),new(190,20));
+            Check("both-lobes",bow.GetPixel(85,10).A==255&&bow.GetPixel(85,150).A==255&&bow.GetPixel(4,80).A==0);
+            using var u=Cut(new(20,20),new(75,20),new(75,145),new(155,145),new(155,20),new(210,20),new(210,190),new(20,190));
+            Check("open-notch",u.GetPixel(90,60).A==0&&u.GetPixel(10,60).A==255&&u.GetPixel(90,145).A==255);
+            using var line=Cut(new(6,6),new(80,80),new(120,120));
+            Check("no-empty-cut",line==null);
+            Check("lasso-clipboard",App.Copy(u)&&Clipboard.ContainsImage()&&Clipboard.ContainsData("PNG"));
+            using var png=Clipboard.GetData("PNG") as MemoryStream;
+            using var pasted=new Bitmap(png);
+            Check("lasso-alpha",pasted.GetPixel(90,60).A==0&&pasted.GetPixel(10,60).A==255);
+        });
+        Trial("freehand-drag",()=>{
+            using var sel=new Selector(false);sel.Show();Pump();
+            Call(sel,"SelectMode",3);
+            void Send(string method,int x,int y)=>Call(sel,method,new MouseEventArgs(MouseButtons.Left,1,x,y,0));
+            Send("OnMouseDown",70,100);Send("OnMouseMove",140,100);Send("OnMouseMove",210,100);Send("OnMouseUp",220,100);
+            Check("lasso-retry",sel.Result==null&&sel.Visible);
+            Send("OnMouseDown",70,100);Send("OnMouseMove",220,100);Send("OnMouseMove",220,185);Pump();
+            Send("OnMouseUp",70,210);Pump();
+            using var result=sel.Result;
+            Check("include-mouse-up",result?.Size==new Size(151,111)&&result.GetPixel(12,92).A==255);
+        });
         Trial("explicit-save",()=>{
             App.Opt.Direct=true;App.Opt.AutoSave=true;App.Opt.Jpg=false;
             App.Opt.Folder=Directory.CreateDirectory("captures").FullName;

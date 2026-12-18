@@ -15,7 +15,17 @@ class Selector:Form {
     Point anchor;
     bool drag;
     int mode;
-    List<Point> path=new();
+    readonly List<Point> path=new();
+    FreehandMask mask;
+    void ClearPath(){path.Clear();mask=null;box=Rectangle.Empty;}
+    void Append(Point p){
+        p=new Point(Math.Clamp(p.X,0,screen.Width-1),Math.Clamp(p.Y,0,screen.Height-1));
+        if(path.Count>0&&path[^1]==p)return;
+        var pixel=new Rectangle(p,new Size(1,1));
+        box=path.Count==0?pixel:Rectangle.Union(box,pixel);
+        path.Add(p);mask=null;
+    }
+    FreehandMask Mask()=>mask??=new FreehandMask(path,box);
     FlowLayoutPanel tools=new(){AutoSize=true,BackColor=FlowUI.Panel,Padding=new Padding(6),WrapContents=false};
     public Bitmap Result;
     public Rectangle Area {get;private set;}
@@ -49,7 +59,7 @@ class Selector:Form {
     void SelectMode(int i){
         if(i==4&&!AllowVideo)return;
         if(i==5){Close();return;}
-        mode=i;box=Rectangle.Empty;path.Clear();
+        mode=i;ClearPath();
         for(int j=0;j<6;j++)tools.Controls[j].BackColor=i==j?(i==4?FlowUI.Red:FlowUI.Mint):tools.BackColor;
         if(i==2)Finish(new Rectangle(Point.Empty,screen.Size));
         else Invalidate();
@@ -62,7 +72,7 @@ class Selector:Form {
     protected override void OnMouseCaptureChanged(EventArgs e){
         base.OnMouseCaptureChanged(e);
         if(!drag||Capture||Disposing||IsDisposed)return;
-        drag=false;path.Clear();box=Rectangle.Empty;tools.Show();Invalidate();
+        drag=false;ClearPath();tools.Show();Invalidate();
     }
     protected override void OnKeyDown(KeyEventArgs e){
         if(e.KeyCode==Keys.Escape)Close();
@@ -81,7 +91,8 @@ class Selector:Form {
     protected override void OnMouseDown(MouseEventArgs e){
         if(e.Button!=MouseButtons.Left){Close();return;}
         if(mode==1){Finish(WindowAt(e.Location));return;}
-        drag=true;Capture=true;tools.Hide();anchor=e.Location;path.Clear();path.Add(anchor);
+        drag=true;Capture=true;tools.Hide();anchor=e.Location;ClearPath();
+        if(mode==3)Append(anchor);
     }
     protected override void OnMouseMove(MouseEventArgs e){
         if(!drag&&mode!=1)return;
@@ -89,8 +100,7 @@ class Selector:Form {
         if(mode==1)box=WindowAt(e.Location);
         else if(mode==3){
             if(path[^1]==e.Location)return;
-            path.Add(e.Location);
-            box=Rectangle.Union(old.IsEmpty?new Rectangle(anchor,new Size(1,1)):old,new Rectangle(e.Location,new Size(1,1)));
+            Append(e.Location);
         }else box=Geo.Box(anchor,e.Location);
         if(mode!=3&&box==old)return;
         using var dirty=new Region();
@@ -111,17 +121,19 @@ class Selector:Form {
     }
     protected override void OnMouseUp(MouseEventArgs e){
         if(!drag)return;
+        if(e.Button!=MouseButtons.Left)return;
+        if(mode==3)Append(e.Location);
         drag=false;Capture=false;
         Finish(mode==3?box:Geo.Box(anchor,e.Location));
     }
     void Finish(Rectangle r){
         r=Rectangle.Intersect(r,new Rectangle(Point.Empty,screen.Size));
-        if(r.Width<(mode==4?16:2)||r.Height<(mode==4?16:2)||mode==3&&path.Count<3){box=Rectangle.Empty;path.Clear();tools.Show();Invalidate();return;}
+        if(r.Width<(mode==4?16:2)||r.Height<(mode==4?16:2)||mode==3&&!Mask().HasInterior){
+            ClearPath();tools.Show();Invalidate();return;
+        }
         if(mode==4)Area=new Rectangle(r.X+screen.X,r.Y+screen.Y,r.Width&~1,r.Height&~1);
         else if(mode==3){
-            Result=new Bitmap(r.Width,r.Height);
-            using var g=Graphics.FromImage(Result);using var shape=new GraphicsPath();
-            shape.AddPolygon(path.ToArray());g.TranslateTransform(-r.X,-r.Y);g.SetClip(shape);g.DrawImageUnscaled(desktop,0,0);
+            Result=Mask().Extract(desktop);
         }else Result=desktop.Clone(r,PixelFormat.Format32bppArgb);
         Close();
     }
@@ -134,11 +146,20 @@ class Selector:Form {
         }
         if(box.Width<=0||box.Height<=0){Blit(dim,e.ClipRectangle);return;}
         using var pen=new Pen(mode==4?FlowUI.Red:FlowUI.Mint,2);
-        if(mode==3&&path.Count>=3){
-            using var shape=new GraphicsPath();shape.AddPolygon(path.ToArray());
-            var state=g.Save();g.SetClip(shape,CombineMode.Exclude);Blit(dim,ClientRectangle);g.Restore(state);
-            state=g.Save();g.SetClip(shape,CombineMode.Intersect);Blit(desktop,box);g.Restore(state);
-            g.DrawPath(pen,shape);
+        if(mode==3){
+            if(path.Count<3||!Mask().HasInterior)Blit(dim,e.ClipRectangle);
+            else{
+                using var shape=Mask().Shape();
+                var state=g.Save();g.SetClip(shape,CombineMode.Exclude);Blit(dim,ClientRectangle);g.Restore(state);
+                state=g.Save();g.SetClip(shape,CombineMode.Intersect);Blit(desktop,box);g.Restore(state);
+            }
+            if(path.Count>1){
+                g.DrawLines(pen,path.ToArray());
+                if(path.Count>2){
+                    pen.DashStyle=DashStyle.Dash;
+                    g.DrawLine(pen,path[^1],path[0]);
+                }
+            }
         }else{
             Blit(dim,new Rectangle(0,0,Width,box.Top));
             Blit(dim,new Rectangle(0,box.Bottom,Width,Height-box.Bottom));

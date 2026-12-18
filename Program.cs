@@ -55,7 +55,16 @@ partial class App:ApplicationContext {
     public static void Warn(string text)=>MessageBox.Show(text,"CaptureFlow",MessageBoxButtons.OK,MessageBoxIcon.Information);
     public static void Safe(Action act){try{act();}catch(Exception ex){Warn(ex.Message);}}
     public static bool Copy(Bitmap b){
-        try{Clipboard.SetDataObject(new DataObject(DataFormats.Bitmap,b),true,8,60);return true;}
+        try{
+            var data=new DataObject(DataFormats.Bitmap,b);
+            // Standard clipboard bitmaps can lose their alpha channel.
+            using var png=b.Tag==FreehandMask.TransparentCapture?new MemoryStream():null;
+            if(png!=null){
+                b.Save(png,ImageFormat.Png);png.Position=0;
+                data.SetData("PNG",false,png);
+            }
+            Clipboard.SetDataObject(data,true,8,60);return true;
+        }
         catch(Exception e){Warn("복사 실패 · "+e.Message);return false;}
     }
     public static void SaveImage(Bitmap b,string file)=>SafeFiles.Image(b,file,true);
@@ -268,7 +277,7 @@ partial class App:ApplicationContext {
     }
     void Recent(){
         if(last==null){Warn("아직 캡처가 없습니다.");return;}
-        new Editor((Bitmap)last.Clone()).Show();
+        var copy=(Bitmap)last.Clone();copy.Tag=last.Tag;new Editor(copy).Show();
     }
     public void Start(bool video,Editor origin=null){
         if(starting||picker!=null||recorder!=null)return;

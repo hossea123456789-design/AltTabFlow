@@ -92,7 +92,7 @@ partial class Editor:Form {
         foreach(var mark in scene.Marks)mark.Paint(g);
     }
     Bitmap Flatten(){
-        var b=new Bitmap(scene.Crop.Width,scene.Crop.Height);
+        var b=new Bitmap(scene.Crop.Width,scene.Crop.Height){Tag=original.Tag};
         using var g=Graphics.FromImage(b);g.TranslateTransform(-scene.Crop.X,-scene.Crop.Y);Render(g);return b;
     }
     Point Locate(MouseEventArgs e)=>new(scene.Crop.X+Math.Clamp((int)(e.X/zoom),0,scene.Crop.Width),scene.Crop.Y+Math.Clamp((int)(e.Y/zoom),0,scene.Crop.Height));

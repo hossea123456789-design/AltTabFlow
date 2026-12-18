@@ -1,8 +1,15 @@
-# CaptureFlow 0.1.6
+# CaptureFlow 0.1.7
 
 Windows 10 2004 이상 또는 Windows 11 x64용 캡처·편집·녹화 도구입니다. AltTabFlow와 별도 프로그램이며 동시에 사용할 수 있습니다.
 
-[설치 ZIP](https://github.com/hossea123456789-design/AltTabFlow/releases/download/captureflow-v0.1.6/CaptureFlow-Setup.zip) · [배포 기록](https://github.com/hossea123456789-design/AltTabFlow/releases/tag/captureflow-v0.1.6) · [소스](https://github.com/hossea123456789-design/AltTabFlow/tree/captureflow)
+[설치 ZIP](https://github.com/hossea123456789-design/AltTabFlow/releases/download/captureflow-v0.1.7/CaptureFlow-Setup.zip) · [배포 기록](https://github.com/hossea123456789-design/AltTabFlow/releases/tag/captureflow-v0.1.7) · [소스](https://github.com/hossea123456789-design/AltTabFlow/tree/captureflow)
+
+## 0.1.7 자유형 캡처
+
+- 4번 자유형에서 왼쪽 버튼으로 원하는 윤곽을 그리세요. 실선은 지나온 경로, 점선은 놓을 때 시작점과 이어질 선입니다.
+- 같은 자리를 여러 번 돌거나 반대 방향으로 겹쳐 그려도 완전히 둘러싼 부분을 모두 포함합니다. 바깥과 이어진 오목한 부분은 제외합니다. 구멍을 의도적으로 남기는 방식은 지원하지 않습니다.
+- 버튼을 놓은 마지막 위치까지 반영합니다. 내부가 없는 선은 빈 이미지로 복사하지 않고 다시 선택할 수 있습니다.
+- 복사할 때 일반 비트맵과 투명 PNG를 함께 제공합니다. 붙여넣는 앱이 PNG를 지원해야 바깥쪽 투명도가 유지됩니다.
 
 ## 0.1.6 메이플 단축키
 
