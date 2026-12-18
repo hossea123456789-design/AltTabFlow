@@ -11,6 +11,12 @@ using Windows.Graphics.Imaging;
 
 class Recorder {
     volatile bool stop;
+    readonly TaskCompletionSource firstFrame=new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public Task FirstFrame=>firstFrame.Task;
+    public async Task WaitReady(Task encoding){
+        var first=await Task.WhenAny(FirstFrame,encoding).WaitAsync(TimeSpan.FromSeconds(25));
+        await first;
+    }
     public bool Stopped=>stop;
     public void Stop()=>stop=true;
     public async Task Run(Rectangle rect,string file){
@@ -49,6 +55,7 @@ class Recorder {
                 sample.Duration=TimeSpan.FromSeconds(1d/fps);
                 count=Math.Max(count+1,(int)(time.TotalSeconds*fps)+1);
                 a.Request.Sample=sample;
+                firstFrame.TrySetResult();
             }catch(Exception ex){error=ex;a.Request.Sample=null;}
         };
         var profile=MediaEncodingProfile.CreateMp4(VideoEncodingQuality.HD1080p);

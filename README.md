@@ -1,8 +1,16 @@
-# CaptureFlow 0.1.0
+# CaptureFlow 0.1.1
 
 Windows 10 2004 이상 또는 Windows 11 x64용 캡처·편집·녹화 도구입니다. AltTabFlow와 별도 프로그램이며 동시에 사용할 수 있습니다.
 
-[설치 ZIP](https://github.com/hossea123456789-design/AltTabFlow/releases/download/captureflow-v0.1.0/CaptureFlow-Setup.zip) · [배포 기록](https://github.com/hossea123456789-design/AltTabFlow/releases/tag/captureflow-v0.1.0) · [소스](https://github.com/hossea123456789-design/AltTabFlow/tree/captureflow)
+[설치 ZIP](https://github.com/hossea123456789-design/AltTabFlow/releases/download/captureflow-v0.1.1/CaptureFlow-Setup.zip) · [배포 기록](https://github.com/hossea123456789-design/AltTabFlow/releases/tag/captureflow-v0.1.1) · [소스](https://github.com/hossea123456789-design/AltTabFlow/tree/captureflow)
+
+## 0.1.1 변경 사항
+
+- 편집기에서 Esc를 누르면 복사나 저장 없이 해당 창만 닫힙니다. 설정과 텍스트 인식 창에서는 해당 창만 취소됩니다. 영역 선택 중에는 캡처가 취소됩니다. 다른 앱에서 누르는 Esc는 가로채지 않습니다.
+- 마우스를 놓기 전에 Ctrl+C를 눌러도 화면에 보이는 선·가림·자르기를 먼저 반영합니다. Ctrl+N은 요청한 편집기를 잠시 숨기고 캡처 선택이 끝나면 복원합니다.
+- 이미지 저장은 같은 폴더의 임시 파일에 쓰기가 성공한 뒤에만 기존 파일을 교체합니다. 지원하지 않는 확장자는 거절합니다. 녹화를 시작하기 전에 중단하면 파일이 생기지 않습니다.
+- 설정을 백업하고 복구할 수 없을 때는 자동 저장과 자동 업데이트를 끕니다. 미리보기나 예약 캡처 대기 중에는 업데이트 교체를 미룹니다. 화면 처리가 길어져도 단축키를 처리할 수 있도록 키 입력 처리를 별도 스레드로 옮겼습니다.
+- 시작 프로그램 미등록 상태에서의 삭제 오류를 수정했습니다. 기존 기본 경로 설치에서 v0.1.0 삭제 스크립트가 수정되지 않은 경우 자동으로 갱신됩니다.
 
 ## 처음 사용하기
 
@@ -36,13 +44,14 @@ Windows 10 2004 이상 또는 Windows 11 x64용 캡처·편집·녹화 도구입
 | Ctrl+Z / Y / R | 실행 취소 / 다시 실행 / 원본과 맞춤 배율 및 펜으로 초기화 |
 | Ctrl+C / S | 복사 후 닫기 설정 적용 / 다른 이름으로 저장 |
 | Ctrl+N / O | 새 캡처 / 이미지 열기 |
+| Esc | 현재 편집기 닫기. 저장하지 않은 편집 내용은 사라집니다. |
 
 복사 버튼은 창을 유지합니다. 가리기 전 원본은 자동 저장 폴더에 남을 수 있습니다. 개인정보를 가릴 때는 편집 결과를 확인한 후 공유하세요. OCR 언어는 Windows 사용자 언어와 설치된 인식 팩에 따릅니다.
 
 ## 제한과 개발
 
-앱 실행 중 키보드 훅으로 지정 조합만 처리합니다. 보안 데스크톱, 관리자 창, 독점 전체 화면, 캡처 차단 콘텐츠, 다른 단축키 유틸리티 및 혼합 DPI 환경에서는 동작이 달라질 수 있습니다. 알림은 자체 팝업이며 Windows 알림 센터 기록은 없습니다. 소리 녹음, 녹화 일시정지은 미지원입니다.
+앱 실행 중 키보드 훅으로 지정 조합만 처리합니다. 보안 데스크톱, 관리자 창, 독점 전체 화면, 캡처 차단 콘텐츠, 다른 단축키 유틸리티 및 혼합 DPI 환경에서는 동작이 달라질 수 있습니다. 알림은 자체 팝업이며 Windows 알림 센터 기록은 없습니다. 소리 녹음과 녹화 일시정지는 지원하지 않습니다.
 
-설정과 실행 파일은 %LOCALAPPDATA%\CaptureFlow에 있습니다. 업데이트는 시작 시 및 6시간마다 공개 GitHub Releases의 captureflow-v 전용 태그를 확인합니다. 다운로드한 EXE의 SHA-256 대조 후 유휴 상태에서 교체하고 시작 실패 시 이전 EXE 복구를 시도합니다. 해시는 같은 저장소의 무결성 확인용입니다. 수동 확인은 트레이 메뉴에서 가능합니다.
+설정 파일 settings.json과 settings.json.bak, 실행 파일은 %LOCALAPPDATA%\CaptureFlow에 있습니다. 업데이트는 시작 시 및 6시간마다 공개 GitHub Releases의 captureflow-v 전용 태그를 확인합니다. 다운로드한 EXE의 SHA-256 대조 후 유휴 상태에서 교체하고 시작 실패 시 이전 EXE 복구를 시도합니다. 해시는 같은 저장소의 무결성 확인용입니다. 수동 확인은 트레이 메뉴에서 가능합니다.
 
-소스 빌드는 .NET 10 SDK로 build.cmd를 실행합니다. CaptureFlow.exe --test는 기하·편집·저장 검사를 실행합니다. CF_VIDEO_TEST=1이면 320×240 MP4 검사도 실행합니다. 소스 브랜치는 독립 배포용이므로 main에 병합하지 마세요.
+소스 빌드는 .NET 10 SDK로 build.cmd를 실행합니다. CaptureFlow.exe --test는 기하·편집·저장 검사를 실행합니다. 검사 파일은 전용 임시 폴더에만 만듭니다. CF_VIDEO_TEST=1이면 320×240 MP4 검사도 실행합니다. qa 폴더의 통합 검사는 GitHub 호스팅 Windows에서만 동작합니다. 소스 브랜치는 독립 배포용이므로 main에 병합하지 마세요.

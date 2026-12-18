@@ -131,7 +131,7 @@ class App:ApplicationContext {
     Recorder recorder;
     long pressed;
     int delayed;
-    bool starting,pendingVideo;
+    bool starting;
     [DllImport("dwmapi.dll")]static extern int DwmFlush();
     Timer check=new(){Interval=6*3600000};
     // Only consume the requested chord, including its repeats and matching key-up.
@@ -151,7 +151,7 @@ class App:ApplicationContext {
     }
     void Trigger(long now){
         if(recorder!=null){recorder.Stop();return;}
-        if(starting){if(now-pressed<=Opt.Interval)pendingVideo=true;return;}
+        if(starting)return;
         if(picker!=null){if(now-pressed<=Opt.Interval)picker.Video();return;}
         pressed=now;
         Start(false);
@@ -195,9 +195,9 @@ class App:ApplicationContext {
         if(last==null){Warn("아직 캡처가 없습니다.");return;}
         new Editor((Bitmap)last.Clone()).Show();
     }
-    public async void Start(bool video,Editor origin=null){
+    public void Start(bool video,Editor origin=null){
         if(starting||picker!=null||recorder!=null)return;
-        starting=true;pendingVideo=video;
+        starting=true;
         var state=origin?.WindowState??FormWindowState.Normal;
         void Restore(){
             if(origin==null||origin.IsDisposed||quitting)return;
@@ -209,12 +209,11 @@ class App:ApplicationContext {
         try{
             // Wait until the desktop compositor has removed the old preview/editor.
             if(origin!=null||toast!=null){
-                toast?.Close();origin?.Hide();await Task.Delay(40);DwmFlush();
+                toast?.Close();origin?.Hide();DwmFlush();
             }
-            var sel=new Selector(pendingVideo);picker=sel;
-            sel.FormClosed+=async (_,_)=>{
-                // Complete Form.Close and native focus transfer before reactivating the editor.
-                await Task.Yield();
+            var sel=new Selector(video);picker=sel;
+            // Post to the permanent UI handle, independent of the closing window.
+            sel.FormClosed+=(_,_)=>dispatch.BeginInvoke((Action)(async ()=>{
                 picker=null;
                 if(quitting){sel.Result?.Dispose();return;}
                 try{
@@ -224,10 +223,10 @@ class App:ApplicationContext {
                         if(sel.Result!=null)Receive(sel.Result);
                     }
                 }finally{Restore();}
-            };
+            }));
             sel.Show();sel.Activate();
         }catch(Exception ex){picker?.Dispose();picker=null;Restore();Warn(ex.Message);}
-        finally{starting=false;pendingVideo=false;}
+        finally{starting=false;}
     }
     async Task Record(Rectangle region){
         recorder=new Recorder();tray.Text="● 녹화 중 · Win + Shift + S 종료";tray.Icon=SystemIcons.Warning;

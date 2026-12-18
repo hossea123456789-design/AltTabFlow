@@ -23,7 +23,8 @@ class Tests {
                 Task.Run(async ()=>{
                     var rec=new Recorder();
                     var task=rec.Run(new Rectangle(0,0,320,240),movie);
-                    await Task.Delay(1800);rec.Stop();
+                    try{await rec.WaitReady(task);await Task.Delay(1800);}
+                    finally{rec.Stop();}
                     await task.WaitAsync(TimeSpan.FromSeconds(35));
                 }).GetAwaiter().GetResult();
                 var data=Encoding.ASCII.GetString(File.ReadAllBytes(movie));

@@ -110,6 +110,13 @@ static class AuditEntry {
     static void DesktopTests(){
         using var app=(App)Activator.CreateInstance(typeof(App),true);
         App.Current=app;
+        Read<Control>(app,"dispatch").BeginInvoke((Action)(()=>{
+            try{DesktopChecks(app);}
+            finally{app.Quit(true);}
+        }));
+        Application.Run(app);
+    }
+    static void DesktopChecks(App app){
         Check("hook-installed",Read<IntPtr>(app,"hook")!=0);
         Trial("shortcut",()=>{
             Shortcut();Pump(180);
@@ -167,9 +174,31 @@ static class AuditEntry {
             var sel=Read<Selector>(app,"picker");
             Check("new-hides-origin",!e.Visible||e.WindowState==FormWindowState.Minimized);
             Call(sel,"ProcessCmdKey",new Message(),Keys.Escape);Pump(350);
-            Check("escape-selector",sel.IsDisposed&&Read<Selector>(app,"picker")==null);
+            Check("escape-selector",sel.IsDisposed&&Read<Selector>(app,"picker")==null,
+                $"disposed={sel.IsDisposed}, picker={Read<Selector>(app,"picker")!=null}, visible={sel.Visible}");
             Check("cancel-restores-editor",e.Visible&&e.WindowState!=FormWindowState.Minimized,
                 $"visible={e.Visible} disposed={e.IsDisposed} state={e.WindowState}");
+        });
+        Trial("ocr-window",()=>{
+            using var img=new Bitmap(600,160);
+            using(var g=Graphics.FromImage(img)){
+                g.Clear(Color.White);using var font=new Font("Arial",34);g.DrawString("CAPTURE 12345",font,Brushes.Black,24,24);
+            }
+            using var e=new Editor((Bitmap)img.Clone());e.Show();Pump();
+            using var timer=new System.Windows.Forms.Timer{Interval=90};
+            bool closed=false;
+            timer.Tick+=(_,_)=>{
+                var popup=Application.OpenForms.Cast<Form>().FirstOrDefault(f=>f.Text.StartsWith("텍스트 인식"));
+                if(popup==null)return;
+                timer.Stop();
+                Call(popup,"ProcessDialogKey",Keys.Escape);
+                closed=popup.DialogResult==DialogResult.Cancel;
+            };
+            timer.Start();Key(e,Keys.F);
+            var until=Stopwatch.StartNew();
+            while(!closed&&until.ElapsedMilliseconds<12000)Pump();
+            Pump();
+            Check("escape-ocr-only",closed&&!e.IsDisposed&&e.Visible);
         });
         Trial("config-window",()=>{
             app.Settings();Pump();
@@ -178,7 +207,6 @@ static class AuditEntry {
             Call(f,"ProcessDialogKey",Keys.Escape);Pump();
             Check("escape-settings",f.IsDisposed);f.Close();
         });
-        app.Quit(true);
     }
     static void MediaTests(){
         Trial("ocr",()=>{
@@ -195,7 +223,10 @@ static class AuditEntry {
                 var r=new Recorder();if(stopFirst)r.Stop();
                 try{
                     var t=r.Run(new Rectangle(0,0,320,240),output);
-                    if(!stopFirst){await Task.Delay(1700);r.Stop();}
+                    if(!stopFirst){
+                        try{await r.WaitReady(t);await Task.Delay(1700);}
+                        finally{r.Stop();}
+                    }
                     await t.WaitAsync(TimeSpan.FromSeconds(30));
                 }catch(OperationCanceledException) when(stopFirst){}
                 if(stopFirst){
