@@ -47,10 +47,19 @@ class Selector:Form {
         if(i==2)Finish(new Rectangle(Point.Empty,screen.Size));
         else Invalidate();
     }
+    protected override bool ProcessCmdKey(ref Message msg,Keys key){
+        if(key==Keys.Escape){Close();return true;}
+        if(key==Keys.Tab&&!drag){tools.Visible=!tools.Visible;return true;}
+        return base.ProcessCmdKey(ref msg,key);
+    }
+    protected override void OnMouseCaptureChanged(EventArgs e){
+        base.OnMouseCaptureChanged(e);
+        if(!drag||Capture||Disposing||IsDisposed)return;
+        drag=false;path.Clear();box=Rectangle.Empty;tools.Show();Invalidate();
+    }
     protected override void OnKeyDown(KeyEventArgs e){
         if(e.KeyCode==Keys.Escape)Close();
         else if(!drag&&e.KeyCode>=Keys.D1&&e.KeyCode<=Keys.D5)SelectMode((int)e.KeyCode-(int)Keys.D1);
-        else if(e.KeyCode==Keys.Tab)tools.Visible=!tools.Visible;
         base.OnKeyDown(e);
     }
     Rectangle WindowAt(Point p){

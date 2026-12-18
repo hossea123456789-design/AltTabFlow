@@ -48,7 +48,7 @@ class Options {
     }
 }
 class App:ApplicationContext {
-    public static Options Opt=Options.Load();
+    public static Options Opt;
     public static App Current;
     public static readonly Color Accent=Color.FromArgb(21,104,207);
     public static string Version=>typeof(App).Assembly.GetName().Version.ToString(3);
@@ -66,6 +66,7 @@ class App:ApplicationContext {
         if(args.Contains("--test"))return Tests.Run();
         using var mutex=new Mutex(true,@"Local\CaptureFlow.Desktop",out bool first);
         if(!first){Warn("이미 실행 중입니다. 작업 표시줄의 숨겨진 아이콘에서 CaptureFlow를 열 수 있습니다.");return 0;}
+        Opt=Options.Load();
         SafeFiles.RefreshLegacyUninstaller();
         Application.ThreadException+=(_,e)=>Warn(e.Exception.Message);
         using var app=new App();
@@ -86,6 +87,40 @@ class App:ApplicationContext {
     [DllImport("user32.dll")]static extern short GetAsyncKeyState(int key);
     static bool Down(int key)=>GetAsyncKeyState(key)<0;
     Callback callback;
+    Thread keysThread;
+    Control keyPump;
+    volatile bool quitting;
+    void StartShortcut(){
+        // A slow save or a modal dialog must not block low-level input dispatch.
+        using var ready=new ManualResetEventSlim();
+        string failure=null;
+        callback=Keyboard;
+        keysThread=new Thread(()=>{
+            try{
+                using var pump=new Control();
+                _=pump.Handle;
+                keyPump=pump;
+                hook=SetWindowsHookEx(13,callback,GetModuleHandle(null),0);
+                if(hook==0){failure=Marshal.GetLastWin32Error().ToString();return;}
+                ready.Set();
+                Application.Run();
+            }catch(Exception ex){failure=ex.Message;}
+            finally{
+                if(hook!=0)UnhookWindowsHookEx(hook);
+                else ready.Set();
+            }
+        }){Name="CaptureFlow shortcut",IsBackground=true};
+        keysThread.SetApartmentState(ApartmentState.STA);
+        keysThread.Start();ready.Wait();
+        if(failure!=null)Warn("단축키 연결 실패 · "+failure+"\n트레이 메뉴에서 캡처할 수 있습니다.");
+    }
+    void StopShortcut(){
+        quitting=true;
+        if(keysThread?.IsAlive!=true)return;
+        try{keyPump?.BeginInvoke((Action)Application.ExitThread);}
+        catch(InvalidOperationException){}
+        keysThread.Join(1500);
+    }
     IntPtr hook;
     bool held;
     Control dispatch=new();
@@ -101,13 +136,14 @@ class App:ApplicationContext {
     Timer check=new(){Interval=6*3600000};
     // Only consume the requested chord, including its repeats and matching key-up.
     IntPtr Keyboard(int n,IntPtr w,IntPtr l){
-        if(n>=0 && Marshal.ReadInt32(l)==83){
+        if(!quitting && n>=0 && Marshal.ReadInt32(l)==83){
             bool up=w==0x101||w==0x105;
             if(held){if(up)held=false;return 1;}
             if(!up && (Down(91)||Down(92)) && Down(16) && !Down(17)&&!Down(18)){
                 held=true;
                 long now=Environment.TickCount64;
-                dispatch.BeginInvoke((Action)(()=>Trigger(now)));
+                try{dispatch.BeginInvoke((Action)(()=>{if(!quitting)Trigger(now);}));}
+                catch(InvalidOperationException){held=false;return CallNextHookEx(hook,n,w,l);}
                 return 1;
             }
         }
@@ -141,15 +177,14 @@ class App:ApplicationContext {
         Item("종료",()=>Quit(false));
         tray.Icon=SystemIcons.Application;tray.Text="CaptureFlow  "+Version;
         tray.ContextMenuStrip=menu;tray.DoubleClick+=(_,_)=>Settings();tray.Visible=true;
-        callback=Keyboard;hook=SetWindowsHookEx(13,callback,GetModuleHandle(null),0);
-        if(hook==0)Warn("단축키 연결 실패 · "+Marshal.GetLastWin32Error()+"\n트레이 메뉴에서 캡처할 수 있습니다.");
+        StartShortcut();
         check.Tick+=async (_,_)=>{if(Opt.Update)await Updates.Check(false);};check.Start();
     }
     public bool Busy=>starting||delayed>0||toast!=null||picker!=null||recorder!=null||Application.OpenForms.Cast<Form>().Any(f=>f is Editor||f==settings);
     public void Quit(bool update){
         if(recorder!=null){recorder.Stop();Warn("녹화 저장 후 다시 시도해 주세요.");return;}
         if(!update&&Busy&&MessageBox.Show("열린 창과 저장하지 않은 편집을 닫을까요?","CaptureFlow",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
-        check.Dispose();UnhookWindowsHookEx(hook);tray.Visible=false;tray.Dispose();last?.Dispose();ExitThread();
+        check.Dispose();StopShortcut();tray.Visible=false;tray.Dispose();last?.Dispose();ExitThread();
     }
     public static void Launch(string path)=>Process.Start(new ProcessStartInfo(path){UseShellExecute=true});
     public void Open(){
@@ -163,8 +198,13 @@ class App:ApplicationContext {
     public async void Start(bool video,Editor origin=null){
         if(starting||picker!=null||recorder!=null)return;
         starting=true;pendingVideo=video;
+        var state=origin?.WindowState??FormWindowState.Normal;
         void Restore(){
-            if(origin!=null&&!origin.IsDisposed&&!origin.Visible)origin.Show();
+            if(origin==null||origin.IsDisposed||quitting)return;
+            if(!origin.Visible)origin.Show();
+            if(origin.WindowState!=state)origin.WindowState=state;
+            origin.Activate();
+            origin=null;
         }
         try{
             // Wait until the desktop compositor has removed the old preview/editor.
@@ -173,7 +213,10 @@ class App:ApplicationContext {
             }
             var sel=new Selector(pendingVideo);picker=sel;
             sel.FormClosed+=async (_,_)=>{
+                // Complete Form.Close and native focus transfer before reactivating the editor.
+                await Task.Yield();
                 picker=null;
+                if(quitting){sel.Result?.Dispose();return;}
                 try{
                     if(sel.Area.Width>0)await Record(sel.Area);
                     else{

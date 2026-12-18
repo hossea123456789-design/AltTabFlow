@@ -53,6 +53,12 @@ static class AuditEntry {
             var c=b?.GetPixel(50,40)??Color.Empty;
             Check(early?"mask-copy-before-mouse-up":"mask-copy-after-mouse-up",c.R>170||(!e.IsDisposed&&b==null),"editorClosed="+e.IsDisposed+" pixel="+c);
         });
+        Trial("esc-drawing",()=>{
+            using var e=Open();Clipboard.SetText("test-marker");
+            Key(e,Keys.P);Mouse(e,"Begin",1,1);Mouse(e,"MovePen",5,5);
+            Key(e,Keys.Escape);Pump();
+            Check("escape-keeps-clipboard",e.IsDisposed&&Clipboard.GetText()=="test-marker");
+        });
         Trial("keep-window",()=>{
             App.Opt.CloseCopy=false;
             using var e=Open();Key(e,Keys.Control|Keys.C);Pump();
@@ -89,6 +95,9 @@ static class AuditEntry {
             cfg.Save();File.WriteAllText(Path.Combine(Options.Home,"settings.json"),"{invalid-");
             var fallback=Options.Load();
             Check("settings-retain-privacy-after-damage",!fallback.AutoSave&&!fallback.Update,"save="+fallback.AutoSave+" update="+fallback.Update);
+            File.WriteAllText(Path.Combine(Options.Home,"settings.json.bak"),"bad");
+            var safe=Options.Load();
+            Check("all-settings-corrupt",!safe.AutoSave&&!safe.Update);
             cfg.Save();App.Opt=cfg;
         });
     }
@@ -105,18 +114,30 @@ static class AuditEntry {
         Trial("shortcut",()=>{
             Shortcut();Pump(180);
             var sel=Read<Selector>(app,"picker");
-            if(sel==null){Log("system-chord","NOT VERIFIED, desktop may be non-interactive");return;}
+            if(sel==null){Check("system-chord",false,"desktop may be non-interactive");return;}
             Check("single-chord",sel.Visible&&Read<int>(sel,"mode")==0);
             Shortcut();Pump(160);
             Check("double-chord",Read<int>(sel,"mode")==4);
             Log("overlay-in-foreground",GetForegroundWindow()==sel.Handle);
             sel.Close();Pump();
         });
+        Trial("slow-ui",()=>{
+            // Let the UI be busy for longer than the low-level hook timeout.
+            var send=Task.Run(()=>{Thread.Sleep(100);Shortcut();});
+            Thread.Sleep(1450);send.Wait(TimeSpan.FromSeconds(2));Pump(400);
+            var first=Read<Selector>(app,"picker");
+            Check("chord-during-ui-stall",first!=null);
+            first?.Close();Pump(250);
+            Shortcut();Pump(350);
+            var second=Read<Selector>(app,"picker");
+            Check("chord-after-ui-stall",second!=null);
+            second?.Close();Pump();
+        });
         Trial("timing",()=>{
             Call(app,"Trigger",1000L);Pump();
             var s=Read<Selector>(app,"picker");Call(app,"Trigger",1451L);
             Check("outside-window",Read<int>(s,"mode")==0);
-            s.Close();Call(app,"Trigger",2000L);Pump();s=Read<Selector>(app,"picker");
+            s.Close();Pump();Call(app,"Trigger",2000L);Pump();s=Read<Selector>(app,"picker");
             Call(app,"Trigger",2450L);
             Check("timing-boundary",Read<int>(s,"mode")==4);
             s.Close();Pump();
@@ -145,8 +166,10 @@ static class AuditEntry {
             Key(e,Keys.Control|Keys.N);Pump(250);
             var sel=Read<Selector>(app,"picker");
             Check("new-hides-origin",!e.Visible||e.WindowState==FormWindowState.Minimized);
-            sel.Close();Pump();
-            Check("cancel-restores-editor",e.Visible&&e.WindowState!=FormWindowState.Minimized);
+            Call(sel,"ProcessCmdKey",new Message(),Keys.Escape);Pump(350);
+            Check("escape-selector",sel.IsDisposed&&Read<Selector>(app,"picker")==null);
+            Check("cancel-restores-editor",e.Visible&&e.WindowState!=FormWindowState.Minimized,
+                $"visible={e.Visible} disposed={e.IsDisposed} state={e.WindowState}");
         });
         Trial("config-window",()=>{
             app.Settings();Pump();
