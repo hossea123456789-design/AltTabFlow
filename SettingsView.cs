@@ -32,7 +32,7 @@ partial class App {
         TextAt(rail,"v"+Version,64,49,118,21,regular,FlowUI.Muted);
         string[] names=["시작 및 권한","캡처와 저장","단축키"];
         string[] descriptions=["Windows에 로그인할 때 실행할 방식을 선택하세요.",
-            "영역을 선택하면 원본은 바로 클립보드에 복사됩니다.","선택 화면에서 5는 MP4, 6은 GIF입니다. Esc로 취소합니다."];
+            "영역을 선택하면 원본은 바로 클립보드에 복사됩니다.","선택 화면에서 Alt+1~6으로 전환합니다. Alt+5는 MP4, Alt+6은 GIF입니다."];
         var pages=new Panel[3];var tabs=new NavButton[3];
         void ShowPage(int index){
             body.AutoScrollPosition=Point.Empty;

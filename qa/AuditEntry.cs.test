@@ -145,7 +145,82 @@ static class AuditEntry {
         }));
         Application.Run(app);
     }
+    static void OneLineCheck(Form f,string name){
+        var note=(FlowNote)f.Controls["summary"];
+        var controls=f.Controls.Cast<Control>().Where(c=>c.Visible).ToArray();
+        var measured=TextRenderer.MeasureText(note.Text,note.Font,Size.Empty,
+            TextFormatFlags.SingleLine|TextFormatFlags.NoPadding|TextFormatFlags.NoPrefix);
+        Check("compact-"+name,note.Height<=26*f.DeviceDpi/96&&!note.Text.Contains('\n')&&
+            measured.Width<=note.Width&&measured.Height<=note.Height&&
+            controls.All(c=>f.ClientRectangle.Contains(c.Bounds)&&!controls.Any(z=>z!=c&&z.Bounds.IntersectsWith(c.Bounds))),
+            $"client={f.ClientSize} note={note.Size} text={measured}");
+    }
+    static void CompactDialogs(){
+        foreach(bool gif in new[]{true,false}){
+            var rec=new Recorder{Gif=gif};
+            using var timer=new System.Windows.Forms.Timer{Interval=100};
+            timer.Tick+=(_,_)=>{
+                var f=Application.OpenForms.Cast<Form>().FirstOrDefault(x=>x.Modal&&x.Visible);
+                if(f==null)return;
+                timer.Stop();
+                try{
+                    if(!gif){
+                        f.Controls.OfType<FlowAction>().Single(c=>c.Tag is 60).PerformClick();
+                        foreach(var toggle in f.Controls.OfType<FlowToggle>())toggle.Checked=true;
+                    }
+                    OneLineCheck(f,gif?"gif-start":"mp4-start");
+                    ((Button)f.AcceptButton).PerformClick();
+                }finally{if(f.Visible&&f.DialogResult==DialogResult.None)f.Close();}
+            };
+            timer.Start();
+            bool accepted=RecordFrame.Confirm(new Rectangle(20,20,3840,2160),rec);
+            Check("compact-confirm-"+(gif?"gif":"mp4"),accepted&&rec.Fps==60&&rec.SystemSound==!gif&&rec.Microphone==!gif);
+        }
+        var draft=Drafts.New(".mp4");
+        File.WriteAllText(draft,"fixture");
+        using var close=new System.Windows.Forms.Timer{Interval=100};
+        close.Tick+=(_,_)=>{
+            var f=Application.OpenForms.Cast<Form>().FirstOrDefault(x=>x.Modal&&x.Visible);
+            if(f==null)return;
+            close.Stop();
+            try{OneLineCheck(f,"mp4-end");}
+            finally{f.Close();}
+        };
+        close.Start();
+        try{Drafts.Review(draft);}finally{Drafts.Delete(draft);}
+    }
+    static void ModeShortcuts(App app){
+        Shortcut();Pump(220);
+        var s=Read<Selector>(app,"picker")??throw new Exception("No picker");
+        try{
+            foreach(int digit in new[]{6,5,4,2,1}){
+                keybd_event(0xA4,0,0,0);
+                keybd_event((byte)(48+digit),0,0,0);
+                keybd_event((byte)(48+digit),0,2,0);
+                keybd_event(0xA4,0,2,0);
+                Pump(90);
+                Check("alt-real-"+digit,s.Visible&&Read<int>(s,"mode")==digit-1&&
+                    Read<FlowLayoutPanel>(s,"tools").Controls.OfType<ModeButton>().Single(x=>x.Active).Mode==digit-1);
+            }
+            void Press(Keys keys)=>Call(s,"ProcessCmdKey",new Message(),keys);
+            Press(Keys.Alt|Keys.NumPad4);
+            Check("alt-numpad",Read<int>(s,"mode")==3);
+            Press(Keys.Alt|Keys.Control|Keys.D6);Press(Keys.Shift|Keys.D5);
+            Check("alt-ignore-other-modifiers",Read<int>(s,"mode")==3);
+            Press(Keys.D1);
+            Check("alt-legacy",Read<int>(s,"mode")==0);
+            Call(s,"OnMouseDown",new MouseEventArgs(MouseButtons.Left,1,40,40,0));
+            Press(Keys.Alt|Keys.D3);
+            Check("alt-drag-guard",s.Visible&&Read<int>(s,"mode")==0&&s.Result==null);
+        }finally{s.Close();Pump();}
+        using var full=new Selector(false);
+        full.Show();Pump();
+        Call(full,"ProcessCmdKey",new Message(),Keys.Alt|Keys.D3);
+        using var bitmap=full.Result;
+        Check("alt-full-screen",bitmap?.Size==SystemInformation.VirtualScreen.Size&&!full.Visible);
+    }
     static void DesktopChecks(App app){
+        Trial("compact-dialogs",CompactDialogs);
         GifTests();
         Check("hook-installed",Read<IntPtr>(app,"hook")!=0);
         Trial("shortcut",()=>{
@@ -158,6 +233,7 @@ static class AuditEntry {
             Log("overlay-in-foreground",GetForegroundWindow()==sel.Handle);
             sel.Close();Pump();
         });
+        Trial("alt-modes",()=>ModeShortcuts(app));
         Trial("focus-reconnect",()=>{
             Check("maple-exe-or-class",App.MapleName("maplestory.exe","")&&App.MapleName("","MapleStoryClass")&&!App.MapleName("other.exe",""));
             Check("ime-s-only",App.IsCaptureKey(0x53,0)&&App.IsCaptureKey(0xE5,0x1F)&&!App.IsCaptureKey(0xE5,0x20)&&!App.IsCaptureKey(0x41,0x1F));
@@ -439,6 +515,7 @@ static class AuditEntry {
                 while(Read<string>(review,"draft")==null&&sw.ElapsedMilliseconds<6000)Pump(30);
             }
             Ready();
+            OneLineCheck(review,"gif-end");
             Check("gif-default-rate",Read<int>(review,"fps")==60&&Read<string>(review,"draft")!=null);
             string old=Read<string>(review,"draft");
             foreach(string name in new[]{"fps30","fps15","scale75","scale50"})

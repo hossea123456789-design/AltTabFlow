@@ -254,7 +254,7 @@ partial class App:ApplicationContext {
         }
         Item("새 캡처",()=>Start(false),"Win + Shift + S");
         var record=Item("MP4 녹화",()=>Start(true),"두 번 누르기");
-        var gifItem=Item("GIF 캡처",()=>Start(true,gif:true),"선택 화면에서 6");
+        var gifItem=Item("GIF 캡처",()=>Start(true,gif:true),"선택 화면에서 Alt+6");
         var stop=Item("녹화 종료",()=>recorder?.Stop());
         var delays=Item("예약 캡처",()=>{});
         delays.DropDown=FlowUI.Menu();

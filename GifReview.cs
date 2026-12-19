@@ -6,7 +6,7 @@ sealed class GifReview:Form {
     readonly GifClip clip;
     readonly GifClip.Reader reader;
     readonly PictureBox preview=new(){BackColor=Color.FromArgb(12,15,20),SizeMode=PictureBoxSizeMode.Zoom};
-    readonly Label info=new(),notice=new(),amount=new();
+    readonly Label info=new(),notice=new FlowNote{Name="summary"},amount=new FlowNote();
     readonly FlowAction save=new(),copy=new();
     readonly FlowAction[] rates=new FlowAction[3],scales=new FlowAction[3];
     readonly System.Windows.Forms.Timer timer=new(){Interval=15};
@@ -24,7 +24,7 @@ sealed class GifReview:Form {
         Text="CaptureFlow   /   GIF 내보내기";StartPosition=FormStartPosition.CenterScreen;
         FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=false;MinimizeBox=false;
         AutoScaleDimensions=new SizeF(96,96);AutoScaleMode=AutoScaleMode.Dpi;
-        ClientSize=new Size(752,488);AutoScroll=true;
+        ClientSize=new Size(752,418);AutoScroll=true;
         FlowUI.Style(this);SuspendLayout();
         void Place(Control c,int x,int y,int w,int h){
             c.Bounds=new Rectangle(x,y,w,h);Controls.Add(c);
@@ -44,12 +44,12 @@ sealed class GifReview:Form {
             Place(a,450+j*96,92,89,78);Place(b,450+j*96,224,89,45);
             a.Click+=(_,_)=>Change(rate,percent);b.Click+=(_,_)=>Change(fps,scale);
         }
-        Note(amount,"",450,282,284,46,FlowUI.Mint);
-        Note(notice,"",22,334,708,66,FlowUI.Muted);
+        Note(amount,"",450,288,284,24,FlowUI.Mint);
+        Note(notice,"",22,331,708,24,FlowUI.Muted);
         var cancel=new FlowAction{Text="폐기   Esc"};
-        Place(cancel,22,416,128,46);cancel.Click+=(_,_)=>Close();
+        Place(cancel,22,364,128,38);cancel.Click+=(_,_)=>Close();
         save.Text="다른 이름으로 저장";copy.Text="저장 후 복사";copy.BackColor=FlowUI.Mint;
-        Place(save,367,416,183,46);Place(copy,562,416,168,46);
+        Place(save,367,364,183,38);Place(copy,562,364,168,38);
         save.Click+=(_,_)=>App.Safe(()=>SaveResult(false));
         copy.Click+=(_,_)=>App.Safe(()=>SaveResult(true));
         save.Enabled=copy.Enabled=false;
@@ -116,8 +116,8 @@ sealed class GifReview:Form {
         }
         Buttons();
         info.Text=$"{clip.Duration/1000d:0.00}초    /    {size.Width} × {size.Height} px    /    {rate} fps";
-        notice.Text=(clip.LimitReached?"임시 저장 한도에 도달해 촬영을 마쳤습니다.\n":"")+
-            (fps==60?"60 fps GIF는 일부 앱에서 느리게 재생될 수 있습니다. 이때는 30 fps를 선택하세요.":"프레임을 줄여도 촬영 길이는 유지됩니다. 같은 장면은 한 프레임으로 합칩니다.");
+        notice.Text=clip.LimitReached?"임시 저장 한도에 도달해 촬영을 마쳤습니다.":
+            fps==60?"일부 앱에서 느리게 재생되면 30 fps를 선택하세요.":"프레임을 줄여도 재생 시간은 유지됩니다.";
         amount.Text="GIF 변환 준비 중…";
         cancellation=new CancellationTokenSource();
         work=ConvertAsync(work,cancellation,rate,scale);

@@ -1,8 +1,14 @@
-# CaptureFlow 0.1.9
+# CaptureFlow 0.1.10
 
 Windows 10 2004 이상 또는 Windows 11 x64용 캡처·편집·녹화 도구입니다. AltTabFlow와 별도 프로그램이며 동시에 사용할 수 있습니다.
 
-[설치 ZIP](https://github.com/hossea123456789-design/AltTabFlow/releases/download/captureflow-v0.1.9/CaptureFlow-Setup.zip) · [배포 기록](https://github.com/hossea123456789-design/AltTabFlow/releases/tag/captureflow-v0.1.9) · [소스](https://github.com/hossea123456789-design/AltTabFlow/tree/captureflow)
+[설치 ZIP](https://github.com/hossea123456789-design/AltTabFlow/releases/download/captureflow-v0.1.10/CaptureFlow-Setup.zip) · [배포 기록](https://github.com/hossea123456789-design/AltTabFlow/releases/tag/captureflow-v0.1.10) · [소스](https://github.com/hossea123456789-design/AltTabFlow/tree/captureflow)
+
+## 0.1.10 캡처 모드 단축키와 한 줄 안내
+
+- Win+Shift+S를 눌렀다가 놓고 선택 화면에서 Alt를 누른 채 숫자 키를 누릅니다. Alt+1 영역, Alt+2 창, Alt+3 전체 화면 즉시 캡처, Alt+4 자유형, Alt+5 MP4, Alt+6 GIF입니다. 숫자만 눌러도 됩니다. 숫자 패드는 Num Lock을 켜고 사용하세요.
+- 영역을 드래그하는 동안에는 모드가 바뀌지 않습니다. 이 단축키는 캡처 선택 창에서만 동작합니다.
+- GIF와 MP4의 촬영 전 안내 및 완료 화면 설명을 한 줄로 줄였습니다. GIF 촬영 전에는 축소가 적용된 출력 크기를 표시합니다.
 
 ## 0.1.9 GIF 캡처와 MP4 고성능 녹화
 

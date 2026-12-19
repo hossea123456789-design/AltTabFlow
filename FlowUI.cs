@@ -50,6 +50,22 @@ static class FlowUI {
         return m;
     }
 }
+// Keep status text on one baseline, even for long device or file errors.
+sealed class FlowNote:Label {
+    readonly ToolTip tip=new();
+    const TextFormatFlags Flags=TextFormatFlags.SingleLine|TextFormatFlags.VerticalCenter|
+        TextFormatFlags.NoPrefix|TextFormatFlags.NoPadding|TextFormatFlags.EndEllipsis;
+    public FlowNote(){AutoSize=false;UseMnemonic=false;DoubleBuffered=true;}
+    protected override void OnPaint(PaintEventArgs e){
+        TextRenderer.DrawText(e.Graphics,Text,Font,ClientRectangle,ForeColor,Flags);
+    }
+    protected override void OnMouseEnter(EventArgs e){
+        string full=TextRenderer.MeasureText(Text,Font,Size.Empty,Flags).Width>Width?Text:null;
+        tip.SetToolTip(this,full);
+        base.OnMouseEnter(e);
+    }
+    protected override void Dispose(bool disposing){if(disposing)tip.Dispose();base.Dispose(disposing);}
+}
 sealed class FlowAction:Button {
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     internal string Detail {get=>detail;set{detail=value;Invalidate();}}
@@ -190,10 +206,11 @@ sealed class ModeButton:Button {
             case 6:g.DrawLine(pen,4,4,16,16);g.DrawLine(pen,16,4,4,16);break;
         }
         g.Restore(state);
-        bool compact=Width<P(95);
-        string key=Mode==6?"Esc":(Mode+1).ToString();
-        int k=Mode==6?P(36):P(23);
-        var label=new Rectangle(P(29),0,Width-P(32)-(compact?0:k+P(5)),Height);
+        bool compact=Width<P(96);
+        bool chord=Width>=P(126);
+        string key=Mode==6?"Esc":(chord?"Alt+":"")+(Mode+1);
+        int k=Mode==6?P(34):chord?P(48):P(22);
+        var label=new Rectangle(P(29),0,Math.Max(1,Width-P(32)-(compact?0:k+P(5))),Height);
         TextRenderer.DrawText(g,Text,Font,label,fg,TextFormatFlags.NoPadding|TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine);
         if(!compact){
             var r=new Rectangle(Width-k-P(6),(Height-P(24))/2,k,P(24));

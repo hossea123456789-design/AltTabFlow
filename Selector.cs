@@ -46,7 +46,7 @@ class Selector:Form {
         Controls.Add(tools);
         foreach(string name in new[]{"영역","창","전체","자유형","MP4","GIF","닫기"}){
             int id=tools.Controls.Count;
-            var b=new ModeButton{Text=name,Mode=id,AccessibleName=name+" "+(id==6?"Esc":(id+1).ToString())};
+            var b=new ModeButton{Text=name,Mode=id,AccessibleName=name+" "+(id==6?"Esc":"Alt+"+(id+1))};
             b.FlatAppearance.BorderSize=0;b.Click+=(_,_)=>SelectMode(id);tools.Controls.Add(b);
         }
         Shown+=(_,_)=>{
@@ -54,7 +54,7 @@ class Selector:Form {
             Bounds=screen;
             var r=Screen.FromPoint(Cursor.Position).Bounds;
             int count=AllowVideo?7:5;
-            int width=Math.Min(114*DeviceDpi/96,(r.Width-36)/count-4);
+            int width=Math.Min(132*DeviceDpi/96,(r.Width-36)/count-4);
             foreach(Control c in tools.Controls)c.Size=new Size(width,42*DeviceDpi/96);
             tools.PerformLayout();
             tools.Location=new Point(r.X-screen.X+(r.Width-tools.Width)/2,r.Y-screen.Y+18);
@@ -75,7 +75,21 @@ class Selector:Form {
         if(i==2)Finish(new Rectangle(Point.Empty,screen.Size));
         else Invalidate();
     }
+    // Handle WM_SYSKEYDOWN before Windows treats Alt as a menu mnemonic.
+    // This shortcut exists only in the picker, never in the global key hook.
+    bool ModeKey(Keys key){
+        var mods=key&Keys.Modifiers;
+        if(mods!=Keys.None&&mods!=Keys.Alt)return false;
+        var digit=key&Keys.KeyCode;
+        int index;
+        if(digit>=Keys.D1&&digit<=Keys.D6)index=(int)digit-(int)Keys.D1;
+        else if(digit>=Keys.NumPad1&&digit<=Keys.NumPad6)index=(int)digit-(int)Keys.NumPad1;
+        else return false;
+        if(!drag)SelectMode(index);
+        return true;
+    }
     protected override bool ProcessCmdKey(ref Message msg,Keys key){
+        if(ModeKey(key))return true;
         if(key==Keys.Escape){Close();return true;}
         if(key==Keys.Tab&&!drag){tools.Visible=!tools.Visible;return true;}
         return base.ProcessCmdKey(ref msg,key);
@@ -86,8 +100,8 @@ class Selector:Form {
         drag=false;ClearPath();tools.Show();Invalidate();
     }
     protected override void OnKeyDown(KeyEventArgs e){
+        if(ModeKey(e.KeyData)){e.SuppressKeyPress=true;return;}
         if(e.KeyCode==Keys.Escape)Close();
-        else if(!drag&&e.KeyCode>=Keys.D1&&e.KeyCode<=Keys.D6)SelectMode((int)e.KeyCode-(int)Keys.D1);
         base.OnKeyDown(e);
     }
     Rectangle WindowAt(Point p){

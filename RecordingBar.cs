@@ -63,41 +63,37 @@ sealed class RecordFrame:IDisposable {
     public static bool Confirm(Rectangle r,Recorder recorder){
         bool gif=recorder.Gif;
         using var f=new Form{Text=gif?"GIF 캡처":"MP4 녹화",FormBorderStyle=FormBorderStyle.FixedDialog,MinimizeBox=false,MaximizeBox=false,
-            StartPosition=FormStartPosition.Manual,TopMost=true,ClientSize=new Size(504,gif?194:258),AutoScaleDimensions=new SizeF(96,96),AutoScaleMode=AutoScaleMode.Dpi};
+            StartPosition=FormStartPosition.Manual,TopMost=true,ClientSize=new Size(504,gif?56:144),AutoScaleDimensions=new SizeF(96,96),AutoScaleMode=AutoScaleMode.Dpi};
         FlowUI.Style(f);
         f.SuspendLayout();
-        void Note(string text,Color color,int top,int height)=>f.Controls.Add(new Label{ForeColor=color,Text=text,
-            TextAlign=ContentAlignment.MiddleLeft,Bounds=new Rectangle(22,top,462,height)});
-        Note($"●   {r.Width} × {r.Height} px      빨간 테두리 안쪽을 녹화합니다.",FlowUI.Red,12,32);
-        var pc=new FlowToggle{Text="PC 소리",Bounds=new Rectangle(24,142,202,36)};
-        var mic=new FlowToggle{Text="마이크",Bounds=new Rectangle(264,142,212,36)};
+        var summary=new FlowNote{Name="summary",Bounds=new Rectangle(14,gif?16:8,gif?252:476,24),ForeColor=gif?FlowUI.Mint:FlowUI.Muted};
+        f.Controls.Add(summary);
+        FlowToggle pc=null,mic=null;
         int selected=gif?60:lastFps;
         if(gif){
-            pc.Dispose();mic.Dispose();
             var fit=GifClip.Fit(r.Size);
-            Note($"GIF    {fit.Width} × {fit.Height} px    /    60 fps    /    무음",FlowUI.Mint,53,30);
-            Note("촬영 후 프레임과 크기를 조절하고 용량을 확인하세요.",FlowUI.Muted,83,30);
+            summary.Text=$"{fit.Width} × {fit.Height} px   ·   60 fps   ·   무음";
         }else{
-            var rate=new Label{Bounds=new Rectangle(23,101,462,32),ForeColor=FlowUI.Muted,TextAlign=ContentAlignment.MiddleLeft};
-            f.Controls.Add(rate);
+            pc=new FlowToggle{Text="PC 소리",Bounds=new Rectangle(14,94,108,36)};
+            mic=new FlowToggle{Text="마이크",Bounds=new Rectangle(140,94,105,36)};
             var choices=new List<FlowAction>();
             void SelectRate(int fps){
                 selected=fps;
                 foreach(var btn in choices)btn.BackColor=(int)btn.Tag==fps?FlowUI.Mint:FlowUI.High;
                 double mb=Recorder.Bitrate(r.Width,r.Height,fps)/1e6;
-                rate.Text=$"H.264    {mb:0.#} Mbps    ·    영상 약 {mb*7.5:0.#} MB/분"+(fps==60?"    ·    하드웨어 가속 우선":"");
+                summary.Text=$"{r.Width} × {r.Height} px   ·   H.264   ·   {mb:0.#} Mbps   ·   약 {mb*7.5:0.#} MB/분";
             }
             foreach(var (title,fps) in new[]{("저부하   20 fps",20),("균형   30 fps",30),("고성능   60 fps",60)}){
-                var b=new FlowAction{Bounds=new Rectangle(22+choices.Count*156,54,148,41),Text=title,Tag=fps};
+                var b=new FlowAction{Bounds=new Rectangle(14+choices.Count*161,41,154,37),Text=title,Tag=fps};
                 b.Click+=(_,_)=>SelectRate(fps);
                 choices.Add(b);f.Controls.Add(b);
             }
             SelectRate(selected);
             f.Controls.AddRange([pc,mic]);
         }
-        int y=gif?130:194;
-        var cancel=new FlowAction{Text="취소  Esc",Bounds=new Rectangle(178,y,130,42),DialogResult=DialogResult.Cancel};
-        var start=new FlowAction{Text=gif?"●  GIF 촬영 시작":"●  녹화 시작",Bounds=new Rectangle(320,y,162,42),DialogResult=DialogResult.OK,BackColor=FlowUI.Red};
+        int y=gif?9:93;
+        var cancel=new FlowAction{Text="취소  Esc",Bounds=new Rectangle(274,y,92,38),DialogResult=DialogResult.Cancel};
+        var start=new FlowAction{Text=gif?"●  촬영 시작":"●  녹화 시작",Bounds=new Rectangle(374,y,116,38),DialogResult=DialogResult.OK,BackColor=FlowUI.Red};
         f.Controls.AddRange([cancel,start]);f.CancelButton=cancel;f.AcceptButton=start;
         f.ResumeLayout(true);
         var screen=Screen.FromRectangle(r).WorkingArea;
