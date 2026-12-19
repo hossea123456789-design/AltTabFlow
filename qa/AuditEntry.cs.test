@@ -467,7 +467,14 @@ static class AuditEntry {
             using(var live=new GifClip(area.Size)){
                 var r=new Recorder{Gif=true,Fps=60};
                 var running=live.Capture(area,r);
-                try{r.WaitReady(running).GetAwaiter().GetResult();Thread.Sleep(750);}
+                try{
+                    var ready=r.WaitReady(running);
+                    var timeout=Stopwatch.StartNew();
+                    while(!ready.IsCompleted&&timeout.ElapsedMilliseconds<10000)Pump(20);
+                    if(!ready.IsCompleted)throw new TimeoutException("No GIF frame");
+                    ready.GetAwaiter().GetResult();
+                    Pump(750);
+                }
                 finally{r.Stop();}
                 running.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
                 Check("gif-screen",live.Count>=1&&live.Duration>=650,"duration="+live.Duration);
