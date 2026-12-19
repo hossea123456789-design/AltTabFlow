@@ -253,7 +253,8 @@ partial class App:ApplicationContext {
             menu.Items.Add(item);return item;
         }
         Item("새 캡처",()=>Start(false),"Win + Shift + S");
-        var record=Item("영역 녹화",()=>Start(true),"두 번 누르기");
+        var record=Item("MP4 녹화",()=>Start(true),"두 번 누르기");
+        var gifItem=Item("GIF 캡처",()=>Start(true,gif:true),"선택 화면에서 6");
         var stop=Item("녹화 종료",()=>recorder?.Stop());
         var delays=Item("예약 캡처",()=>{});
         delays.DropDown=FlowUI.Menu();
@@ -262,7 +263,7 @@ partial class App:ApplicationContext {
             try{await Task.Delay(seconds*1000);if(!quitting)Start(false);}
             finally{delayed--;}
         });
-        menu.Opening+=(_,_)=>{stop.Visible=recorder!=null;record.Visible=recorder==null;};
+        menu.Opening+=(_,_)=>{stop.Visible=recorder!=null;gifItem.Visible=record.Visible=recorder==null;};
         menu.Items.Add(new ToolStripSeparator());
         var recent=Item("최근 캡처 편집",Recent);
         menu.Opening+=(_,_)=>recent.Enabled=last!=null;
@@ -304,7 +305,7 @@ partial class App:ApplicationContext {
         if(last==null){Warn("아직 캡처가 없습니다.");return;}
         var copy=(Bitmap)last.Clone();copy.Tag=last.Tag;new Editor(copy).Show();
     }
-    public void Start(bool video,Editor origin=null){
+    public void Start(bool video,Editor origin=null,bool gif=false){
         if(starting||picker!=null||recorder!=null)return;
         starting=true;
         var state=origin?.WindowState??FormWindowState.Normal;
@@ -320,13 +321,13 @@ partial class App:ApplicationContext {
             if(origin!=null||toast!=null){
                 toast?.Close();origin?.Hide();DwmFlush();
             }
-            var sel=new Selector(video);picker=sel;
+            var sel=new Selector(video,gif:gif);picker=sel;
             // Post to the permanent UI handle, independent of the closing window.
             sel.FormClosed+=(_,_)=>dispatch.BeginInvoke((Action)(async ()=>{
                 picker=null;
                 if(quitting){sel.Result?.Dispose();return;}
                 try{
-                    if(sel.Area.Width>0)await Record(sel.Area);
+                    if(sel.Area.Width>0)await Record(sel.Area,sel.Gif);
                     else{
                         Restore();
                         if(sel.Result!=null)Receive(sel.Result);
@@ -337,8 +338,9 @@ partial class App:ApplicationContext {
         }catch(Exception ex){picker?.Dispose();picker=null;Restore();Warn(ex.Message);}
         finally{starting=false;}
     }
-    async Task Record(Rectangle region){
-        recorder=new Recorder();
+    async Task Record(Rectangle region,bool gif){
+        recorder=new Recorder{Gif=gif,Fps=gif?60:20};
+        GifClip clip=null;
         string file=null;
         try{
             using(var frame=new RecordFrame(region)){
@@ -346,14 +348,23 @@ partial class App:ApplicationContext {
                 tray.Text="● 녹화 중 · Win + Shift + S 종료";tray.Icon=SystemIcons.Warning;
                 DwmFlush();
                 using var indicator=new RecordingBar(region,recorder);indicator.Show();
-                file=Drafts.New(".mp4");
-                await recorder.Run(region,file);
+                if(gif){
+                    clip=new GifClip(GifClip.Fit(region.Size));
+                    await clip.Capture(region,recorder);
+                }else{
+                    file=Drafts.New(".mp4");
+                    await recorder.Run(region,file);
+                }
             }
             tray.Text="CaptureFlow  "+Version;tray.Icon=FlowUI.Small;
-            if(!recorder.Discard)Drafts.Review(file);
+            if(!recorder.Discard){
+                if(gif){using var review=new GifReview(clip);review.ShowDialog();}
+                else Drafts.Review(file);
+            }
         }catch(OperationCanceledException) when(recorder.Stopped){}
         catch(Exception e){Warn("녹화 실패 · "+e.Message);}
         finally{
+            clip?.Dispose();
             if(file!=null)Drafts.Delete(file);
             recorder=null;tray.Text="CaptureFlow  "+Version;tray.Icon=FlowUI.Small;
         }

@@ -32,7 +32,7 @@ partial class App {
         TextAt(rail,"v"+Version,64,49,118,21,regular,FlowUI.Muted);
         string[] names=["시작 및 권한","캡처와 저장","단축키"];
         string[] descriptions=["Windows에 로그인할 때 실행할 방식을 선택하세요.",
-            "영역을 선택하면 원본은 바로 클립보드에 복사됩니다.","캡처 도중에는 Esc로 취소할 수 있습니다."];
+            "영역을 선택하면 원본은 바로 클립보드에 복사됩니다.","선택 화면에서 5는 MP4, 6은 GIF입니다. Esc로 취소합니다."];
         var pages=new Panel[3];var tabs=new NavButton[3];
         void ShowPage(int index){
             body.AutoScrollPosition=Point.Empty;
@@ -109,7 +109,7 @@ partial class App {
         var keys=Card(2,112,245,"화면 캡처와 녹화");
         void Shortcut(string label,string chord,int y)=>At(keys,new KeyRow{Text=label,Chord=chord,AccessibleName=label+" "+chord},20,y,560,44,true);
         Shortcut("캡처  /  녹화 종료","Win Shift S",46);
-        Shortcut("영역 녹화  ·  두 번 누르기","Win Shift S",92);
+        Shortcut("MP4 녹화  ·  두 번 누르기","Win Shift S",92);
         Shortcut(alternate?"게임용 보조 단축키":"보조 키 등록 실패","Ctrl Shift F11",138);
         TextAt(keys,"두 번 누르는 간격 (ms)",20,194,290,34,regular,FlowUI.Muted);
         var delay=At(keys,new NumericUpDown{AccessibleName="녹화 단축키 간격",BackColor=FlowUI.High,ForeColor=FlowUI.Ink,Minimum=200,Maximum=1200,Increment=50,Value=Math.Clamp(Opt.Interval,200,1200)},449,196,130,32);

@@ -12,7 +12,7 @@ class RecordingBar:Form {
     public RecordingBar(Rectangle area,Recorder recorder){
         FormBorderStyle=FormBorderStyle.None;TopMost=true;ShowInTaskbar=false;
         BackColor=FlowUI.Panel;ForeColor=Color.White;
-        StartPosition=FormStartPosition.Manual;ClientSize=new Size(378,48);Padding=new Padding(5);
+        StartPosition=FormStartPosition.Manual;ClientSize=new Size(456,48);Padding=new Padding(5);
         var screen=Screen.FromRectangle(area).WorkingArea;
         int x=Math.Clamp(area.Left+(area.Width-Width)/2,screen.Left,Math.Max(screen.Left,screen.Right-Width));
         int y=area.Top-Height-8;
@@ -29,7 +29,7 @@ class RecordingBar:Form {
             if(recorder.Stopped){label.Text="종료 중…";stop.Enabled=false;return;}
             if(!recorder.FirstFrame.IsCompletedSuccessfully)return;
             if(!clock.IsRunning)clock.Start();
-            label.Text="●  "+clock.Elapsed.ToString(@"hh\:mm\:ss")+(recorder.SystemSound?"   PC":"")+(recorder.Microphone?"   MIC":"")+(!recorder.SystemSound&&!recorder.Microphone?"   무음":"");
+            label.Text=(recorder.Gif?"GIF":"MP4")+"  "+recorder.Fps+" fps   ●  "+clock.Elapsed.ToString(@"hh\:mm\:ss")+(recorder.SystemSound?"   PC":"")+(recorder.Microphone?"   MIC":"")+(!recorder.SystemSound&&!recorder.Microphone?"   무음":"");
         };
         Shown+=(_,_)=>{if(!SetWindowDisplayAffinity(Handle,0x11)&&Bounds.IntersectsWith(area))Hide();timer.Start();};
         FormClosing+=(_,_)=>{if(!recorder.Stopped)recorder.Cancel();};Disposed+=(_,_)=>timer.Dispose();
@@ -59,20 +59,53 @@ sealed class RecordFrame:IDisposable {
         Line(r.X-3,r.Y,3,r.Height);Line(r.Right,r.Y,3,r.Height);
     }
     public void Dispose(){foreach(var edge in edges)edge.Dispose();}
+    static int lastFps=20;
     public static bool Confirm(Rectangle r,Recorder recorder){
-        using var f=new Form{Text="녹화 영역 확인",FormBorderStyle=FormBorderStyle.FixedToolWindow,StartPosition=FormStartPosition.Manual,TopMost=true,BackColor=Color.White,ClientSize=new Size(470,145)};
+        bool gif=recorder.Gif;
+        using var f=new Form{Text=gif?"GIF 캡처":"MP4 녹화",FormBorderStyle=FormBorderStyle.FixedDialog,MinimizeBox=false,MaximizeBox=false,
+            StartPosition=FormStartPosition.Manual,TopMost=true,ClientSize=new Size(504,gif?194:258),AutoScaleDimensions=new SizeF(96,96),AutoScaleMode=AutoScaleMode.Dpi};
         FlowUI.Style(f);
+        f.SuspendLayout();
+        void Note(string text,Color color,int top,int height)=>f.Controls.Add(new Label{ForeColor=color,Text=text,
+            TextAlign=ContentAlignment.MiddleLeft,Bounds=new Rectangle(22,top,462,height)});
+        Note($"●   {r.Width} × {r.Height} px      빨간 테두리 안쪽을 녹화합니다.",FlowUI.Red,12,32);
+        var pc=new FlowToggle{Text="PC 소리",Bounds=new Rectangle(24,142,202,36)};
+        var mic=new FlowToggle{Text="마이크",Bounds=new Rectangle(264,142,212,36)};
+        int selected=gif?60:lastFps;
+        if(gif){
+            pc.Dispose();mic.Dispose();
+            var fit=GifClip.Fit(r.Size);
+            Note($"GIF    {fit.Width} × {fit.Height} px    /    60 fps    /    무음",FlowUI.Mint,53,30);
+            Note("촬영 후 프레임과 크기를 조절하고 용량을 확인하세요.",FlowUI.Muted,83,30);
+        }else{
+            var rate=new Label{Bounds=new Rectangle(23,101,462,32),ForeColor=FlowUI.Muted,TextAlign=ContentAlignment.MiddleLeft};
+            f.Controls.Add(rate);
+            var choices=new List<FlowAction>();
+            void SelectRate(int fps){
+                selected=fps;
+                foreach(var btn in choices)btn.BackColor=(int)btn.Tag==fps?FlowUI.Mint:FlowUI.High;
+                double mb=Recorder.Bitrate(r.Width,r.Height,fps)/1e6;
+                rate.Text=$"H.264    {mb:0.#} Mbps    ·    영상 약 {mb*7.5:0.#} MB/분"+(fps==60?"    ·    하드웨어 가속 우선":"");
+            }
+            foreach(var (title,fps) in new[]{("저부하   20 fps",20),("균형   30 fps",30),("고성능   60 fps",60)}){
+                var b=new FlowAction{Bounds=new Rectangle(22+choices.Count*156,54,148,41),Text=title,Tag=fps};
+                b.Click+=(_,_)=>SelectRate(fps);
+                choices.Add(b);f.Controls.Add(b);
+            }
+            SelectRate(selected);
+            f.Controls.AddRange([pc,mic]);
+        }
+        int y=gif?130:194;
+        var cancel=new FlowAction{Text="취소  Esc",Bounds=new Rectangle(178,y,130,42),DialogResult=DialogResult.Cancel};
+        var start=new FlowAction{Text=gif?"●  GIF 촬영 시작":"●  녹화 시작",Bounds=new Rectangle(320,y,162,42),DialogResult=DialogResult.OK,BackColor=FlowUI.Red};
+        f.Controls.AddRange([cancel,start]);f.CancelButton=cancel;f.AcceptButton=start;
+        f.ResumeLayout(true);
         var screen=Screen.FromRectangle(r).WorkingArea;
-        f.Location=new Point(Math.Clamp(r.X+(r.Width-f.Width)/2,screen.Left,Math.Max(screen.Left,screen.Right-f.Width)),
+        f.Load+=(_,_)=>f.Location=new Point(Math.Clamp(r.X+(r.Width-f.Width)/2,screen.Left,Math.Max(screen.Left,screen.Right-f.Width)),
             Math.Clamp(r.Top-f.Height-10>=screen.Top?r.Top-f.Height-10:r.Bottom+10,screen.Top,Math.Max(screen.Top,screen.Bottom-f.Height)));
-        f.Controls.Add(new Label{ForeColor=FlowUI.Red,Text=$"{r.Width} × {r.Height} px      빨간 테두리 안쪽을 녹화합니다.",AutoSize=true,Location=new Point(20,14)});
-        var pc=new FlowToggle{Text="PC 소리",Bounds=new Rectangle(20,46,192,32)};
-        var mic=new FlowToggle{Text="마이크",Bounds=new Rectangle(250,46,200,32)};
-        var cancel=new FlowAction{Text="취소  Esc",Bounds=new Rectangle(178,92,116,38),DialogResult=DialogResult.Cancel,FlatStyle=FlatStyle.Flat};
-        var start=new FlowAction{Text="●  녹화 시작",Bounds=new Rectangle(308,92,142,38),DialogResult=DialogResult.OK,BackColor=FlowUI.Red,ForeColor=Color.White,FlatStyle=FlatStyle.Flat};
-        f.Controls.AddRange([pc,mic,cancel,start]);f.CancelButton=cancel;f.AcceptButton=start;
         if(f.ShowDialog()!=DialogResult.OK)return false;
-        recorder.SystemSound=pc.Checked;recorder.Microphone=mic.Checked;
+        recorder.Fps=selected;
+        if(!gif){lastFps=selected;recorder.SystemSound=pc.Checked;recorder.Microphone=mic.Checked;}
         return true;
     }
 }

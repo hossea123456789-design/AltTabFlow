@@ -51,6 +51,8 @@ static class FlowUI {
     }
 }
 sealed class FlowAction:Button {
+    internal string Detail {get=>detail;set{detail=value;Invalidate();}}
+    string detail;
     bool over;
     public FlowAction(){
         FlatStyle=FlatStyle.Flat;FlatAppearance.BorderSize=0;Cursor=Cursors.Hand;
@@ -63,7 +65,14 @@ sealed class FlowAction:Button {
         bool bold=BackColor==FlowUI.Mint||BackColor==FlowUI.Red;
         var fill=!Enabled?FlowUI.Panel:over?ControlPaint.Light(BackColor,.15f):BackColor;
         FlowUI.Round(g,new Rectangle(0,0,Width,Height),Math.Max(5,DeviceDpi/12),fill);
-        TextRenderer.DrawText(g,Text,Font,ClientRectangle,!Enabled?FlowUI.Muted:bold?FlowUI.Base:FlowUI.Ink,
+        var label=ClientRectangle;
+        if(detail!=null){
+            label.Y=8;label.Height=Height/2-5;
+            using var note=new Font(Font.FontFamily,8.5f);
+            TextRenderer.DrawText(g,detail,note,new Rectangle(0,Height/2,Width,Height/2-5),bold?FlowUI.Base:FlowUI.Muted,
+                TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.NoPadding);
+        }
+        TextRenderer.DrawText(g,Text,Font,label,!Enabled?FlowUI.Muted:bold?FlowUI.Base:FlowUI.Ink,
             TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis);
         if(Focused&&ShowFocusCues)ControlPaint.DrawFocusRectangle(g,Rectangle.Inflate(ClientRectangle,-4,-4),ForeColor,fill);
     }
@@ -173,12 +182,16 @@ sealed class ModeButton:Button {
             case 2:g.DrawRectangle(pen,1,3,18,12);g.DrawLine(pen,10,15,10,18);g.DrawLine(pen,6,18,14,18);break;
             case 3:g.DrawBezier(pen,3,16,12,20,23,8,15,4);g.DrawBezier(pen,15,4,6,0,-4,15,9,15);break;
             case 4:using(var b=new SolidBrush(FlowUI.Red))g.FillEllipse(b,4,4,12,12);break;
-            case 5:g.DrawLine(pen,4,4,16,16);g.DrawLine(pen,16,4,4,16);break;
+            case 5:
+                g.DrawRectangle(pen,2,4,14,13);
+                g.DrawLines(pen,new Point[]{new(5,1),new(19,1),new(19,14)});
+                g.DrawPolygon(pen,new Point[]{new(7,8),new(11,10),new(7,13)});break;
+            case 6:g.DrawLine(pen,4,4,16,16);g.DrawLine(pen,16,4,4,16);break;
         }
         g.Restore(state);
         bool compact=Width<P(95);
-        string key=Mode==5?"Esc":(Mode+1).ToString();
-        int k=Mode==5?P(36):P(23);
+        string key=Mode==6?"Esc":(Mode+1).ToString();
+        int k=Mode==6?P(36):P(23);
         var label=new Rectangle(P(29),0,Width-P(32)-(compact?0:k+P(5)),Height);
         TextRenderer.DrawText(g,Text,Font,label,fg,TextFormatFlags.NoPadding|TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine);
         if(!compact){

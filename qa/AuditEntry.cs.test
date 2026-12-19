@@ -146,6 +146,7 @@ static class AuditEntry {
         Application.Run(app);
     }
     static void DesktopChecks(App app){
+        GifTests();
         Check("hook-installed",Read<IntPtr>(app,"hook")!=0);
         Trial("shortcut",()=>{
             Shortcut();Pump(180);
@@ -397,6 +398,86 @@ static class AuditEntry {
             Check("escape-settings",f.IsDisposed);f.Close();
         });
     }
+    static void GifTests(){
+        Trial("gif-selection",()=>{
+            using var picker=new Selector(false);picker.Show();Pump();
+            Call(picker,"OnKeyDown",new KeyEventArgs(Keys.D6));Drag(picker,50,50,151,139);
+            Check("gif-key-and-area",picker.Gif&&picker.Area.Size==new Size(101,89));
+            using var standalone=new Selector(false,false);
+            Call(standalone,"OnKeyDown",new KeyEventArgs(Keys.D6));
+            Check("gif-standalone-disabled",!standalone.Gif);
+            Check("gif-size-limit",GifClip.Fit(new Size(2560,1440))==new Size(960,540));
+        });
+        Trial("gif-timing",()=>{
+            using var clip=new GifClip(new Size(160,90));
+            var pixels=new ushort[160*90];
+            for(int i=0;i<60;i++){
+                Array.Fill(pixels,(ushort)31);
+                for(int y=24;y<55;y++)Array.Fill(pixels,(ushort)31744,y*160+i*2,20);
+                clip.Add((i*1000+30)/60,pixels);
+            }
+            clip.Complete(1000);
+            long prior=long.MaxValue;
+            foreach(int fps in new[]{60,30,15}){
+                using var stream=new MemoryStream();
+                var count=GifWriter.Encode(clip,fps,100,stream,default);
+                stream.Position=0;
+                using var image=Image.FromStream(stream);
+                var delay=image.GetPropertyItem(0x5100).Value;
+                int duration=Enumerable.Range(0,count).Sum(i=>BitConverter.ToInt32(delay,i*4));
+                Check("gif-duration-"+fps,count==fps&&image.GetFrameCount(FrameDimension.Time)==fps&&duration==100,
+                    $"frames={count} cs={duration} bytes={stream.Length}");
+                Check("gif-bytes-"+fps,stream.Length<prior);prior=stream.Length;
+                image.SelectActiveFrame(FrameDimension.Time,count-1);
+                using var decoded=new Bitmap(image);
+                Check("gif-cropped-delta-"+fps,decoded.GetPixel(125,30).R>240&&decoded.GetPixel(4,30).B>240);
+            }
+            using var review=new GifReview(clip);
+            review.Show();Pump(200);
+            void Ready(){
+                var sw=Stopwatch.StartNew();
+                while(Read<string>(review,"draft")==null&&sw.ElapsedMilliseconds<6000)Pump(30);
+            }
+            Ready();
+            Check("gif-default-rate",Read<int>(review,"fps")==60&&Read<string>(review,"draft")!=null);
+            string old=Read<string>(review,"draft");
+            foreach(string name in new[]{"fps30","fps15","scale75","scale50"})
+                ((FlowAction)review.Controls[name]).PerformClick();
+            Ready();
+            var file=Read<string>(review,"draft");
+            using(var result=Image.FromFile(file))
+                Check("gif-review-race",result.GetFrameCount(FrameDimension.Time)==15&&result.Size==new Size(80,45)&&!File.Exists(old));
+            Call(review,"ProcessCmdKey",new Message(),Keys.Escape);Pump();
+            Check("gif-discard",review.IsDisposed&&!File.Exists(file));
+        });
+        Trial("gif-noise",()=>{
+            using var clip=new GifClip(new Size(241,157));
+            var src=new ushort[241*157];var rand=new Random(101);
+            for(int i=0;i<src.Length;i++)src[i]=(ushort)rand.Next(32768);
+            clip.Add(0,src);clip.Add(40,src);clip.Complete(2000);
+            using var stream=new MemoryStream();
+            int written=GifWriter.Encode(clip,60,100,stream,default);
+            Check("gif-still-merges",clip.Count==1&&written==1);
+            stream.Position=0;
+            using var bmp=new Bitmap(stream);
+            Check("gif-lzw-roundtrip",Enumerable.Range(0,src.Length).All(i=>bmp.GetPixel(i%241,i/241).ToArgb()==clip.Palette.Colors[clip.Palette.Map[src[i]]].ToArgb()));
+        });
+        Trial("gif-live",()=>{
+            var area=new Rectangle(0,0,320,240);
+            using(var live=new GifClip(area.Size)){
+                var r=new Recorder{Gif=true,Fps=60};
+                var running=live.Capture(area,r);
+                try{r.WaitReady(running).GetAwaiter().GetResult();Thread.Sleep(750);}
+                finally{r.Stop();}
+                running.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
+                Check("gif-screen",live.Count>=1&&live.Duration>=650,"duration="+live.Duration);
+                using var review=new GifReview(live);
+                review.Show();((FlowAction)review.Controls["fps30"]).PerformClick();review.Close();Pump(600);
+                Check("gif-abort-conversion",review.IsDisposed);
+            }
+            Check("gif-cleanup",!Directory.EnumerateFiles(Path.Combine(Options.Home,"Temporary"),"draft-*").Any());
+        });
+    }
     static void MediaTests(){
         Trial("ocr",()=>{
             using var img=new Bitmap(650,160);
@@ -406,16 +487,19 @@ static class AuditEntry {
             var result=Task.Run(()=>Recorder.Scan(img)).WaitAsync(TimeSpan.FromSeconds(25)).GetAwaiter().GetResult();
             Log("english-ocr-fixture",result.text.Contains("12345"));
         });
-        Trial("audio-mux",()=>{
-            var output=Path.GetFullPath("with-audio.mp4");
+        foreach(int fps in new[]{20,30,60})Trial("audio-mux-"+fps,()=>{
+            var output=Path.GetFullPath("with-audio-"+fps+".mp4");
             Task.Run(async ()=>{
-                var r=new Recorder{TestSilentTrack=true};
+                var r=new Recorder{Fps=fps,TestSilentTrack=true};
                 var t=r.Run(new Rectangle(0,0,320,240),output);
                 try{await r.WaitReady(t);await Task.Delay(1350);}finally{r.Stop();}
                 await t.WaitAsync(TimeSpan.FromSeconds(30));
                 var file=await StorageFile.GetFileFromPathAsync(output);
                 var profile=await Windows.Media.MediaProperties.MediaEncodingProfile.CreateFromFileAsync(file);
-                Check("aac-video",profile.Audio?.SampleRate==48000&&profile.Video?.Width==320);
+                var rate=profile.Video.FrameRate;
+                double actual=rate.Numerator/(double)rate.Denominator;
+                Check("aac-video-"+fps,profile.Audio?.SampleRate==48000&&profile.Video?.Width==320);
+                Check("mp4-fps-"+fps,Math.Abs(actual-fps)<1&&r.Samples>=10,$"stream={actual:0.00} samples={r.Samples}");
             }).GetAwaiter().GetResult();
         });
         foreach(var stopFirst in new[]{false,true})Trial("record",()=>{

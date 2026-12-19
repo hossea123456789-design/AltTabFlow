@@ -15,6 +15,8 @@ class Selector:Form {
     Point anchor;
     bool drag;
     int mode;
+    public bool Gif=>mode==5;
+    bool Recording=>mode==4||Gif;
     readonly List<Point> path=new();
     FreehandMask mask;
     void ClearPath(){path.Clear();mask=null;box=Rectangle.Empty;}
@@ -31,7 +33,7 @@ class Selector:Form {
     public Rectangle Area {get;private set;}
     protected override Size DefaultMaximumSize=>new Size(65535,65535);
     readonly bool AllowVideo;
-    public Selector(bool video,bool allowVideo=true){
+    public Selector(bool video,bool allowVideo=true,bool gif=false){
         AllowVideo=allowVideo;
         FormBorderStyle=FormBorderStyle.None;StartPosition=FormStartPosition.Manual;
         TopMost=true;ShowInTaskbar=false;SetStyle(ControlStyles.Opaque|ControlStyles.AllPaintingInWmPaint,true);KeyPreview=true;Cursor=Cursors.Cross;
@@ -42,16 +44,16 @@ class Selector:Form {
         using(var shade=new SolidBrush(Color.FromArgb(104,6,12,26)))g.FillRectangle(shade,0,0,dim.Width,dim.Height);
         Bounds=screen;
         Controls.Add(tools);
-        foreach(string name in new[]{"영역","창","전체","자유형","녹화","닫기"}){
+        foreach(string name in new[]{"영역","창","전체","자유형","MP4","GIF","닫기"}){
             int id=tools.Controls.Count;
-            var b=new ModeButton{Text=name,Mode=id,AccessibleName=name+" "+(id==5?"Esc":(id+1).ToString())};
+            var b=new ModeButton{Text=name,Mode=id,AccessibleName=name+" "+(id==6?"Esc":(id+1).ToString())};
             b.FlatAppearance.BorderSize=0;b.Click+=(_,_)=>SelectMode(id);tools.Controls.Add(b);
         }
         Shown+=(_,_)=>{
-            tools.Controls[4].Visible=AllowVideo;
+            tools.Controls[4].Visible=tools.Controls[5].Visible=AllowVideo;
             Bounds=screen;
             var r=Screen.FromPoint(Cursor.Position).Bounds;
-            int count=AllowVideo?6:5;
+            int count=AllowVideo?7:5;
             int width=Math.Min(114*DeviceDpi/96,(r.Width-36)/count-4);
             foreach(Control c in tools.Controls)c.Size=new Size(width,42*DeviceDpi/96);
             tools.PerformLayout();
@@ -62,12 +64,12 @@ class Selector:Form {
             border.AddArc(tools.Width-d,tools.Height-d,d,d,0,90);border.AddArc(0,tools.Height-d,d,d,90,90);
             border.CloseFigure();tools.Region=new Region(border);
         };
-        SelectMode(video?4:0);
+        SelectMode(gif&&allowVideo?5:video&&allowVideo?4:0);
     }
     public void Video(){if(!drag)SelectMode(4);}
     void SelectMode(int i){
-        if(i==4&&!AllowVideo)return;
-        if(i==5){Close();return;}
+        if((i==4||i==5)&&!AllowVideo)return;
+        if(i==6){Close();return;}
         mode=i;ClearPath();
         foreach(ModeButton b in tools.Controls){b.Active=b.Mode==i;b.Invalidate();}
         if(i==2)Finish(new Rectangle(Point.Empty,screen.Size));
@@ -85,7 +87,7 @@ class Selector:Form {
     }
     protected override void OnKeyDown(KeyEventArgs e){
         if(e.KeyCode==Keys.Escape)Close();
-        else if(!drag&&e.KeyCode>=Keys.D1&&e.KeyCode<=Keys.D5)SelectMode((int)e.KeyCode-(int)Keys.D1);
+        else if(!drag&&e.KeyCode>=Keys.D1&&e.KeyCode<=Keys.D6)SelectMode((int)e.KeyCode-(int)Keys.D1);
         base.OnKeyDown(e);
     }
     Rectangle WindowAt(Point p){
@@ -137,10 +139,11 @@ class Selector:Form {
     }
     void Finish(Rectangle r){
         r=Rectangle.Intersect(r,new Rectangle(Point.Empty,screen.Size));
-        if(r.Width<(mode==4?16:2)||r.Height<(mode==4?16:2)||mode==3&&!Mask().HasInterior){
+        if(r.Width<(Recording?16:2)||r.Height<(Recording?16:2)||mode==3&&!Mask().HasInterior){
             ClearPath();tools.Show();Invalidate();return;
         }
-        if(mode==4)Area=new Rectangle(r.X+screen.X,r.Y+screen.Y,r.Width&~1,r.Height&~1);
+        if(Gif)Area=new Rectangle(r.X+screen.X,r.Y+screen.Y,r.Width,r.Height);
+        else if(mode==4)Area=new Rectangle(r.X+screen.X,r.Y+screen.Y,r.Width&~1,r.Height&~1);
         else if(mode==3){
             Result=Mask().Extract(desktop);
         }else Result=desktop.Clone(r,PixelFormat.Format32bppArgb);
@@ -154,7 +157,7 @@ class Selector:Form {
             if(r.Width>0&&r.Height>0)g.DrawImage(source,r,r,GraphicsUnit.Pixel);
         }
         if(box.Width<=0||box.Height<=0){Blit(dim,e.ClipRectangle);return;}
-        using var pen=new Pen(mode==4?FlowUI.Red:FlowUI.Mint,2);
+        using var pen=new Pen(Recording?FlowUI.Red:FlowUI.Mint,2);
         if(mode==3){
             if(path.Count<3||!Mask().HasInterior)Blit(dim,e.ClipRectangle);
             else{
@@ -180,7 +183,7 @@ class Selector:Form {
         var badge=Badge(box);
         using var bg=new SolidBrush(FlowUI.Panel);
         g.FillRectangle(bg,badge);
-        TextRenderer.DrawText(g,(mode==4?"REC  ":"")+box.Width+" × "+box.Height,Font,badge,Color.White,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter);
+        TextRenderer.DrawText(g,(Gif?"GIF  ":mode==4?"REC  ":"")+box.Width+" × "+box.Height,Font,badge,Color.White,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter);
     }
     protected override void Dispose(bool disposing){if(disposing){desktop?.Dispose();dim?.Dispose();}base.Dispose(disposing);}
 }

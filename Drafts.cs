@@ -10,7 +10,7 @@ static class Drafts {
     public static void Cleanup(){
         try{
             if(!Directory.Exists(Root))return;
-            foreach(var pattern in new[]{"draft-*.mp4","draft-*.png",".captureflow-*.mp4"})
+            foreach(var pattern in new[]{"draft-*.mp4","draft-*.gif","draft-*.frames","draft-*.png",".captureflow-*.mp4"})
                 foreach(var f in Directory.EnumerateFiles(Root,pattern))Delete(f);
         }catch(IOException){}catch(UnauthorizedAccessException){}
     }
