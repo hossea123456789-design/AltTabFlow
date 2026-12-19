@@ -51,6 +51,7 @@ static class FlowUI {
     }
 }
 sealed class FlowAction:Button {
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     internal string Detail {get=>detail;set{detail=value;Invalidate();}}
     string detail;
     bool over;
