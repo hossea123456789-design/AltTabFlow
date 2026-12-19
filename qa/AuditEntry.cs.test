@@ -367,17 +367,32 @@ static class AuditEntry {
         Trial("config-window",()=>{
             app.Settings();Pump();
             var f=Read<Form>(app,"settings");
-            var cards=f.Controls.OfType<Panel>().SelectMany(p=>p.Controls.OfType<FlowCard>()).ToArray();
-            Check("settings-groups",cards.Length==4&&cards.All(p=>p.Controls.Cast<Control>().All(c=>p.ClientRectangle.Contains(c.Bounds))));
+            var body=f.Controls.OfType<Panel>().Single(p=>p.Dock==DockStyle.Fill);
+            var tabs=body.Controls.OfType<Panel>().SelectMany(p=>p.Controls.OfType<NavButton>()).OrderBy(x=>x.Glyph).ToArray();
+            var pages=body.Controls.OfType<Panel>().Where(p=>p.Controls.OfType<FlowCard>().Any()).ToArray();
+            var cards=pages.SelectMany(p=>p.Controls.OfType<FlowCard>()).ToArray();
+            Check("settings-groups",tabs.Length==3&&pages.Length==3&&cards.Length==6);
             var footer=f.Controls.OfType<Panel>().Single(p=>p.Dock==DockStyle.Bottom);
             var actions=footer.Controls.OfType<FlowAction>().ToArray();
-            Check("settings-buttons",actions.Length==2&&actions.All(c=>footer.ClientRectangle.Contains(c.Bounds))&&
-                actions.Any(c=>c.Text=="취소")&&actions.Any(c=>c.Text=="설정 저장")&&!actions[0].Bounds.IntersectsWith(actions[1].Bounds));
-            var body=f.Controls.OfType<Panel>().Single(p=>p.Dock==DockStyle.Fill);
-            var game=body.Controls.OfType<FlowAction>().Single(c=>c.Text.Contains("관리자"));
-            Check("game-button",body.ClientRectangle.Contains(game.Bounds)&&game.Enabled!=GameCompatibility.IsElevated&&
-                !body.Controls.Cast<Control>().Any(c=>c!=game&&c.Bounds.IntersectsWith(game.Bounds)));
-
+            foreach(var size in new[]{new Size(862,632),new Size(600,440),new Size(1000,700)}){
+                f.ClientSize=size;Pump();
+                Check("settings-buttons-"+size.Width,actions.Length==2&&actions.All(c=>footer.ClientRectangle.Contains(c.Bounds))&&
+                    actions.Any(c=>c.Text=="취소")&&actions.Any(c=>c.Text=="설정 저장")&&!actions[0].Bounds.IntersectsWith(actions[1].Bounds));
+                foreach(var tab in tabs.Reverse()){
+                    tab.PerformClick();Pump();
+                    var page=pages.Single(x=>x.Visible);
+                    Check("settings-page-"+size.Width+"-"+tab.Glyph,tab.Active&&tabs.Count(x=>x.Active)==1&&
+                        page.Controls.OfType<Label>().Any(x=>x.Text==tab.Text)&&
+                        page.Controls.OfType<FlowCard>().All(p=>page.ClientRectangle.Contains(p.Bounds)&&
+                            p.Controls.Cast<Control>().All(c=>p.ClientRectangle.Contains(c.Bounds))));
+                }
+            }
+            var game=cards.SelectMany(p=>p.Controls.OfType<FlowAction>()).Single(x=>x.Name=="restartAdmin");
+            Check("game-button",game.Parent.ClientRectangle.Contains(game.Bounds)&&game.Enabled!=GameCompatibility.IsElevated&&
+                !game.Parent.Controls.Cast<Control>().Any(c=>c!=game&&c.Bounds.IntersectsWith(game.Bounds)));
+            var quick=game.Parent.Controls.OfType<FlowAction>().Single(x=>x.Name=="prepareAdmin");
+            quick.PerformClick();Pump();
+            Check("settings-prepare-admin",!quick.Enabled&&cards.Single(p=>p.Controls.OfType<FlowToggle>().Any(c=>c.Text=="로그인 시 자동 시작")).Controls.OfType<FlowToggle>().All(c=>c.Checked));
             Call(f,"ProcessDialogKey",Keys.Escape);Pump();
             Check("escape-settings",f.IsDisposed);f.Close();
         });

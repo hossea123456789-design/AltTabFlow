@@ -101,7 +101,7 @@ partial class Editor {
             }finally{g.Restore(state);}
         }
     }
-    readonly ContextMenuStrip more=FlowUI.Menu(),widths=FlowUI.Menu();
+    readonly ContextMenuStrip more=FlowUI.Menu(),widths=FlowUI.Menu(),colors=FlowUI.Menu();
     readonly ToolStrip bar=new(),bottom=new(){Dock=DockStyle.Bottom};
     readonly ToolStripLabel status=new(){ForeColor=Color.FromArgb(172,184,204)};
     GlyphButton undoButton,redoButton;
@@ -127,21 +127,34 @@ partial class Editor {
         var copy=Add("복사","Ctrl+C",()=>Copy(false),82,true);copy.Caption="복사";
         var save=Add("저장","Ctrl+S",Save,38,true);
         foreach(var b in new[]{copy,save,menuButton})b.Overflow=ToolStripItemOverflow.Never;
-        Add("글자 인식","F  ·  한국어 우선",Scan,38,true);
-        Add("새 캡처","Ctrl+N",()=>App.Current.Start(false,this));
+        var scan=Add("글자 인식","F  ·  한국어 우선",Scan,38,true);
+        var capture=Add("새 캡처","Ctrl+N",()=>App.Current.Start(false,this));
         Gap();
         void Tool(Keys k,string name)=>buttons[k]=Add(name,k.ToString(),()=>Choose(k));
         Tool(Keys.P,"펜");Tool(Keys.A,"화살표");Tool(Keys.S,"사각형");Tool(Keys.O,"타원");Tool(Keys.L,"선");
         Tool(Keys.T,"글자");Tool(Keys.B,"가림");Tool(Keys.E,"지우개");Tool(Keys.X,"자르기");
         Gap();
         GlyphButton swatch=null,width=null;
-        swatch=Add("색상","펜과 도형 색상",()=>{
-            using var d=new ColorDialog{Color=ink,FullOpen=true};
-            if(d.ShowDialog(this)==DialogResult.OK){swatch.Swatch=ink=d.Color;swatch.Invalidate();}
-        });swatch.Swatch=ink;
+        swatch=Add("색상","펜과 도형 색상",()=>ShowMenu(colors,swatch));swatch.Swatch=ink;
+        void SetInk(Color c){swatch.Swatch=ink=c;swatch.Invalidate();}
+        colors.ShowImageMargin=widths.ShowImageMargin=true;
+        void Sample(ContextMenuStrip menu,string label,Color color,int size,Action apply){
+            var img=new Bitmap(24,24);
+            using(var g=Graphics.FromImage(img)){
+                g.SmoothingMode=SmoothingMode.AntiAlias;
+                using var brush=new SolidBrush(color);
+                g.FillEllipse(brush,(24-size)/2f,(24-size)/2f,size,size);
+            }
+            var item=menu.Items.Add(label,img,(_,_)=>apply());
+            item.Disposed+=(_,_)=>img.Dispose();
+        }
+        foreach(var (label,c) in new[]{("빨강",ink),("주황",Color.Coral),("노랑",Color.Gold),("민트",Mint),("파랑",Color.DodgerBlue),("보라",Color.MediumPurple),("흰색",Color.White),("검정",Color.Black)})
+            Sample(colors,label,c,20,()=>SetInk(c));
+        colors.Items.Add(new ToolStripSeparator());
+        colors.Items.Add("직접 선택…",null,(_,_)=>{using var d=new ColorDialog{Color=ink,FullOpen=true};if(d.ShowDialog(this)==DialogResult.OK)SetInk(d.Color);});
         width=Add("굵기","선 두께",()=>ShowMenu(widths,width),58);width.Caption="4 px";
         foreach(int w in new[]{1,2,3,4,6,8,12,16,24,36})
-            widths.Items.Add(w+" px",null,(_,_)=>{thickness=w;width.Caption=w+" px";width.Invalidate();});
+            Sample(widths,w+" px",LightInk,Math.Min(23,w+2),()=>{thickness=w;width.Caption=w+" px";width.Invalidate();});
         void Extra(string title,Action act)=>more.Items.Add(title,null,(_,_)=>App.Safe(act));
         Extra("이미지 열기     Ctrl+O",()=>App.Current.Open());
         Extra("Windows 텍스트     Shift+F",WindowsText);
@@ -154,8 +167,15 @@ partial class Editor {
         Add("화면 맞춤","",()=>{fit=true;LayoutCanvas();},32,true,true);
         Add("축소","",()=>ScaleBy(.8),32,true,true);
         status.Margin=new Padding(12,0,0,0);bottom.Items.Add(status);
+        bool sizing=false;
         void SizeChrome(){
+            if(sizing||IsDisposed||Disposing)return;
+            sizing=true;
             int Px(int value)=>Math.Max(1,(int)Math.Round(value*DeviceDpi/96d));
+            bool wide=ClientSize.Width>=Px(1000);
+            capture.Caption=wide?"새 캡처":"";capture.Tag=wide?100:38;
+            scan.Caption=wide?"글자 인식":"";scan.Tag=wide?114:38;
+            save.Caption=wide?"저장":"";save.Tag=wide?80:38;
             foreach(var row in new[]{bar,bottom}){
                 row.SuspendLayout();
                 row.Padding=new Padding(Px(10),Px(row==bar?7:3),Px(10),Px(row==bar?7:3));
@@ -165,8 +185,9 @@ partial class Editor {
                 }
                 row.ResumeLayout(true);
             }
+            sizing=false;
         }
         SizeChrome();DpiChanged+=(_,_)=>BeginInvoke((Action)SizeChrome);
-        Shown+=(_,_)=>SizeChrome();
+        Shown+=(_,_)=>SizeChrome();Resize+=(_,_)=>SizeChrome();
     }
 }

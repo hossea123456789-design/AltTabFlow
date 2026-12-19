@@ -60,7 +60,18 @@ partial class Editor:Form {
         MinimumSize=new Size(540,350);KeyPreview=true;
         BuildChrome();
         scroll.Controls.Add(canvas);Controls.Add(scroll);Controls.Add(bottom);Controls.Add(bar);
+        scroll.Paint+=(_,e)=>{
+            Rectangle r=canvas.Bounds;
+            for(int i=8;i>=1;i--){
+                using var edge=new Pen(Color.FromArgb(3+(8-i)*3,0,0,0));
+                e.Graphics.DrawRectangle(edge,Rectangle.Inflate(r,i,i));
+            }
+        };
         canvas.Paint+=(_,e)=>{
+            if(original.Tag==FreehandMask.TransparentCapture){
+                using var checks=new HatchBrush(HatchStyle.LargeCheckerBoard,Color.FromArgb(43,49,59),Color.FromArgb(54,61,73));
+                e.Graphics.FillRectangle(checks,e.ClipRectangle);
+            }
             var g=e.Graphics;
             g.ScaleTransform((float)zoom,(float)zoom);g.TranslateTransform(-scene.Crop.X,-scene.Crop.Y);
             Render(g);live?.Paint(g);
@@ -76,7 +87,7 @@ partial class Editor:Form {
         canvas.Size=new Size(Math.Max(1,(int)Math.Round(r.Width*zoom)),Math.Max(1,(int)Math.Round(r.Height*zoom)));
         var offset=scroll.AutoScrollPosition;
         canvas.Location=new Point(Math.Max(0,(scroll.ClientSize.Width-canvas.Width)/2)+offset.X,Math.Max(0,(scroll.ClientSize.Height-canvas.Height)/2)+offset.Y);
-        canvas.Invalidate();
+        scroll.Invalidate();canvas.Invalidate();
         undoButton.Enabled=undo.Count>0;redoButton.Enabled=redo.Count>0;
         status.Text=$"{r.Width} × {r.Height} px     ·     {zoom:P0}     ·     {buttons[tool].Text}";
     }
@@ -225,5 +236,5 @@ partial class Editor:Form {
         ResetAll();
         if(scene.Marks.Count!=0||scene.Crop.Width!=200||tool!=Keys.P)throw new Exception("reset");
     }
-    protected override void Dispose(bool disposing){if(disposing){more.Dispose();widths.Dispose();sharing?.Dispose();original?.Dispose();}base.Dispose(disposing);}
+    protected override void Dispose(bool disposing){if(disposing){more.Dispose();widths.Dispose();colors.Dispose();sharing?.Dispose();original?.Dispose();}base.Dispose(disposing);}
 }

@@ -26,7 +26,7 @@ Expand-Archive $zipNew $package
 if((Get-FileHash "$package/CaptureFlow.exe").Hash -ne $published){throw 'Published EXE mismatch'}
 Write-Host 'QA|download-hash-and-archive=PASS'
 Set-Location $package
-cmd.exe /d /c 'Install.cmd <nul'
+cmd.exe /d /c 'Install.cmd /standard <nul'
 if ($LASTEXITCODE) {throw 'Install.cmd failed'}
 for($i=0;$i -lt 40;$i++){
   $app=Get-Process -Name CaptureFlow -ErrorAction SilentlyContinue | Where-Object Path -eq $exe

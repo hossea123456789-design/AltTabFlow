@@ -42,16 +42,25 @@ class Selector:Form {
         using(var shade=new SolidBrush(Color.FromArgb(104,6,12,26)))g.FillRectangle(shade,0,0,dim.Width,dim.Height);
         Bounds=screen;
         Controls.Add(tools);
-        foreach(string name in new[]{"영역   1","창   2","전체   3","자유형   4","●  녹화   5","닫기   Esc"}){
+        foreach(string name in new[]{"영역","창","전체","자유형","녹화","닫기"}){
             int id=tools.Controls.Count;
-            var b=new FlowAction{Text=name,Margin=new Padding(2),AutoSize=false,Size=new Size(96*DeviceDpi/96,38*DeviceDpi/96),FlatStyle=FlatStyle.Flat,Cursor=Cursors.Hand,ForeColor=Color.White};
+            var b=new ModeButton{Text=name,Mode=id,AccessibleName=name+" "+(id==5?"Esc":(id+1).ToString())};
             b.FlatAppearance.BorderSize=0;b.Click+=(_,_)=>SelectMode(id);tools.Controls.Add(b);
         }
         Shown+=(_,_)=>{
             tools.Controls[4].Visible=AllowVideo;
             Bounds=screen;
             var r=Screen.FromPoint(Cursor.Position).Bounds;
+            int count=AllowVideo?6:5;
+            int width=Math.Min(114*DeviceDpi/96,(r.Width-36)/count-4);
+            foreach(Control c in tools.Controls)c.Size=new Size(width,42*DeviceDpi/96);
+            tools.PerformLayout();
             tools.Location=new Point(r.X-screen.X+(r.Width-tools.Width)/2,r.Y-screen.Y+18);
+            using var border=new GraphicsPath();
+            int d=Math.Min(26*DeviceDpi/96,tools.Height-1);
+            border.AddArc(0,0,d,d,180,90);border.AddArc(tools.Width-d,0,d,d,270,90);
+            border.AddArc(tools.Width-d,tools.Height-d,d,d,0,90);border.AddArc(0,tools.Height-d,d,d,90,90);
+            border.CloseFigure();tools.Region=new Region(border);
         };
         SelectMode(video?4:0);
     }
@@ -60,7 +69,7 @@ class Selector:Form {
         if(i==4&&!AllowVideo)return;
         if(i==5){Close();return;}
         mode=i;ClearPath();
-        for(int j=0;j<6;j++)tools.Controls[j].BackColor=i==j?(i==4?FlowUI.Red:FlowUI.Mint):tools.BackColor;
+        foreach(ModeButton b in tools.Controls){b.Active=b.Mode==i;b.Invalidate();}
         if(i==2)Finish(new Rectangle(Point.Empty,screen.Size));
         else Invalidate();
     }
