@@ -45,7 +45,7 @@ partial class Editor:Form {
     Stack<Scene> undo=new(),redo=new();
     Keys tool=Keys.P;
     Color ink=Color.FromArgb(234,48,59);
-    int thickness=4;
+    int thickness=>App.Opt?.StrokeWidth??Options.DefaultStroke;
     Dictionary<Keys,ToolStripButton> buttons=new();
     Panel scroll=new(){Dock=DockStyle.Fill,AutoScroll=true,BackColor=CanvasColor};
     PictureBox canvas=new(){Cursor=Cursors.Default,BackColor=Color.White};

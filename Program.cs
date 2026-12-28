@@ -14,6 +14,13 @@ class Options {
     public string Folder {get;set;}=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures),"CaptureFlow");
     public bool Jpg {get;set;}
     public int Interval {get;set;}=450;
+    internal static readonly int[] StrokeSizes=[1,2,3,4,6,8,12,16,24,36];
+    internal const int DefaultStroke=4;
+    int strokeWidth=DefaultStroke;
+    public int StrokeWidth {
+        get=>strokeWidth;
+        set=>strokeWidth=StrokeSizes.Contains(value)?value:DefaultStroke;
+    }
     public static string Home=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"CaptureFlow");
     static string FileName=>Path.Combine(Home,"settings.json");
     public static string RecoveryNote;
@@ -135,11 +142,7 @@ partial class App:ApplicationContext {
             if(m.Msg==0x312 && (m.WParam==1||m.WParam==2)){
                 long now=Environment.TickCount64;
                 bool backup=m.WParam==2;
-                if(!owner.quitting)try{owner.dispatch.BeginInvoke((Action)(()=>{if(owner.quitting)return;
-                    if(backup)owner.backupStatus=Stamp("보조 키 수신");
-                    else owner.primaryStatus=Stamp("Windows 단축키 수신");
-                    owner.Trigger(now);}));}
-                catch(InvalidOperationException){}
+                if(!owner.quitting)owner.QueueShortcut(now,backup?"보조 키 수신":"Windows 단축키 수신",backup);
                 return;
             }
             base.WndProc(ref m);
@@ -207,7 +210,7 @@ partial class App:ApplicationContext {
     Selector picker;
     Bitmap last;
     Form toast,settings;
-    Recorder recorder;
+    volatile Recorder recorder;
     long pressed;
     int delayed;
     bool starting;
@@ -218,6 +221,7 @@ partial class App:ApplicationContext {
         if(!quitting && n>=0){
             int vk=Marshal.ReadInt32(l);
             bool up=w==0x101||w==0x105;
+            if(vk==27&&PickerEscape(up))return 1;
             if(vk is 91 or 92 or 160 or 161 or 16)modifiers[vk]=up?0:Environment.TickCount64;
             if(!IsCaptureKey(vk,vk==0xE5?Marshal.ReadInt32(l,4):0))return CallNextHookEx(hook,n,w,l);
             if(held){if(up)held=false;return 1;}
@@ -229,10 +233,9 @@ partial class App:ApplicationContext {
                 held=true;
                 long now=Environment.TickCount64;
                 bool ime=vk==0xE5;
-                try{dispatch.BeginInvoke((Action)(()=>{if(!quitting){
-                    primaryStatus=Stamp(ime?"한글 입력기 경유":"키보드 훅 수신");Trigger(now);
-                }}));}
-                catch(InvalidOperationException){held=false;return CallNextHookEx(hook,n,w,l);}
+                if(!QueueShortcut(now,ime?"한글 입력기 경유":"키보드 훅 수신")){
+                    held=false;return CallNextHookEx(hook,n,w,l);
+                }
                 return 1;
             }
         }
@@ -308,6 +311,7 @@ partial class App:ApplicationContext {
     public void Start(bool video,Editor origin=null,bool gif=false){
         if(starting||picker!=null||recorder!=null)return;
         starting=true;
+        var request=ReservePicker();
         var state=origin?.WindowState??FormWindowState.Normal;
         void Restore(){
             if(origin==null||origin.IsDisposed||quitting)return;
@@ -321,22 +325,33 @@ partial class App:ApplicationContext {
             if(origin!=null||toast!=null){
                 toast?.Close();origin?.Hide();DwmFlush();
             }
-            var sel=new Selector(video,gif:gif);picker=sel;
-            // Post to the permanent UI handle, independent of the closing window.
-            sel.FormClosed+=(_,_)=>dispatch.BeginInvoke((Action)(async ()=>{
-                picker=null;
-                if(quitting){sel.Result?.Dispose();return;}
-                try{
-                    if(sel.Area.Width>0)await Record(sel.Area,sel.Gif);
-                    else{
-                        Restore();
-                        if(sel.Result!=null)Receive(sel.Result);
-                    }
-                }finally{Restore();}
-            }));
-            sel.Show();sel.Activate();RaisePicker(sel);
-        }catch(Exception ex){picker?.Dispose();picker=null;Restore();Warn(ex.Message);}
-        finally{starting=false;}
+            if(request.Cancelled){Restore();return;}
+            var sel=new Selector(video,gif:gif);
+            if(request.Cancelled){sel.Dispose();Restore();return;}
+            picker=sel;
+            sel.FormClosed+=(_,_)=>{
+                bool accepted=EndPicker(request);
+                // Do not let a late Escape affect the next editor or recording.
+                dispatch.BeginInvoke((Action)(async ()=>{
+                    picker=null;
+                    try{
+                        if(quitting||!accepted){sel.Result?.Dispose();return;}
+                        if(sel.Area.Width>0)await Record(sel.Area,sel.Gif);
+                        else{
+                            Restore();
+                            if(sel.Result!=null)Receive(sel.Result);
+                        }
+                    }finally{Restore();}
+                }));
+            };
+            sel.Show();
+            if(request.Cancelled){sel.CancelSelection();return;}
+            if(!sel.IsDisposed&&sel.Visible){sel.Activate();RaisePicker(sel);}
+        }catch(Exception ex){picker?.Dispose();picker=null;EndPicker(request);Restore();Warn(ex.Message);}
+        finally{
+            starting=false;
+            if(picker==null&&request==Volatile.Read(ref selection))EndPicker(request);
+        }
     }
     async Task Record(Rectangle region,bool gif){
         recorder=new Recorder{Gif=gif,Fps=gif?60:20};

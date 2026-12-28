@@ -88,9 +88,15 @@ class Selector:Form {
         if(!drag)SelectMode(index);
         return true;
     }
+    internal void CancelSelection(){
+        if(Disposing||IsDisposed)return;
+        drag=false;ClearPath();
+        if(Capture)Capture=false;
+        Close();
+    }
     protected override bool ProcessCmdKey(ref Message msg,Keys key){
         if(ModeKey(key))return true;
-        if(key==Keys.Escape){Close();return true;}
+        if((key&Keys.KeyCode)==Keys.Escape){CancelSelection();return true;}
         if(key==Keys.Tab&&!drag){tools.Visible=!tools.Visible;return true;}
         return base.ProcessCmdKey(ref msg,key);
     }
@@ -101,7 +107,7 @@ class Selector:Form {
     }
     protected override void OnKeyDown(KeyEventArgs e){
         if(ModeKey(e.KeyData)){e.SuppressKeyPress=true;return;}
-        if(e.KeyCode==Keys.Escape)Close();
+        if(e.KeyCode==Keys.Escape){e.SuppressKeyPress=true;CancelSelection();return;}
         base.OnKeyDown(e);
     }
     Rectangle WindowAt(Point p){

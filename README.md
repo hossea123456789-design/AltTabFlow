@@ -1,8 +1,13 @@
-# CaptureFlow 0.1.11
+# CaptureFlow 0.1.12
 
 Windows 10 2004 이상 또는 Windows 11 x64용 캡처·편집·녹화 도구입니다. AltTabFlow와 별도 프로그램이며 동시에 사용할 수 있습니다.
 
-[설치 ZIP](https://github.com/hossea123456789-design/AltTabFlow/releases/download/captureflow-v0.1.11/CaptureFlow-Setup.zip) · [배포 기록](https://github.com/hossea123456789-design/AltTabFlow/releases/tag/captureflow-v0.1.11) · [소스](https://github.com/hossea123456789-design/AltTabFlow/tree/captureflow)
+[설치 ZIP](https://github.com/hossea123456789-design/AltTabFlow/releases/download/captureflow-v0.1.12/CaptureFlow-Setup.zip) · [배포 기록](https://github.com/hossea123456789-design/AltTabFlow/releases/tag/captureflow-v0.1.12) · [소스](https://github.com/hossea123456789-design/AltTabFlow/tree/captureflow)
+
+## 0.1.12 캡처 취소와 편집 굵기
+
+- Win+Shift+S를 누른 직후, 영역을 드래그하는 중, 다른 창에 포커스가 남은 경우에도 Esc로 선택을 취소할 수 있습니다. 선택 취소 시 기존 클립보드가 유지됩니다.
+- 굵기를 바꾸면 현재 사용자 설정에 저장합니다. 다음 캡처와 재시작 후에도 적용되며, 열린 편집기에서 새로 그리는 선에도 적용됩니다. 이미 그린 선의 굵기는 유지됩니다. 첫 사용 시 기본값은 4 px입니다.
 
 ## 0.1.11 편집기 마우스 포인터
 

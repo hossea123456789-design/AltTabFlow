@@ -219,6 +219,75 @@ static class AuditEntry {
         using var bitmap=full.Result;
         Check("alt-full-screen",bitmap?.Size==SystemInformation.VirtualScreen.Size&&!full.Visible);
     }
+    static void StrokeWidthChecks(){
+        var saved=App.Opt;
+        try{
+            string WidthText(Editor e)=>Read<string>(Read<object>(e,"widthButton"),"Caption");
+            void Set(Editor e,int w){
+                Read<ContextMenuStrip>(e,"widths").Items.Cast<ToolStripItem>().Single(x=>x.Text==w+" px").PerformClick();
+                Pump();
+            }
+            App.Opt=Options.Load();
+            using var first=Open();
+            Check("width-default",WidthText(first)=="4 px");
+            Mouse(first,"Begin",20,20);Mouse(first,"End",90,20);
+            using var second=Open();
+            Set(second,16);
+            Check("width-synced",WidthText(first)=="16 px"&&WidthText(second)=="16 px"&&Options.Load().StrokeWidth==16);
+            Mouse(first,"Begin",20,65);Mouse(first,"End",90,65);
+            using var result=(Bitmap)Call(first,"Flatten");
+            Check("width-existing-unchanged",result.GetPixel(55,25).B>230&&result.GetPixel(55,70).R>200);
+            Set(first,8);Key(first,Keys.Escape);Key(second,Keys.Escape);
+            App.Opt=Options.Load();
+            using var next=Open();
+            Check("width-after-reload",WidthText(next)=="8 px"&&App.Opt.StrokeWidth==8&&!App.Opt.AutoSave&&!App.Opt.Update);
+            Set(next,36);using var another=Open();
+            Check("width-next-capture",WidthText(another)=="36 px"&&Options.Load().StrokeWidth==36);
+            Check("width-invalid",new Options{StrokeWidth=-10}.StrokeWidth==4);
+        }finally{App.Opt=saved;saved.Save();}
+    }
+    static void EscapeChecks(App app){
+        void Send(byte vk,bool release=false)=>keybd_event(vk,0,release?2u:0u,0);
+        void Escape(){Send(27);Send(27,true);}
+        Selector Picker()=>Read<Selector>(app,"picker");
+        bool Cleared()=>Picker()==null&&Read<object>(app,"selection")==null;
+        Clipboard.SetText("retain-before-escape");
+        try{
+            // Delay UI dispatch until both chords have arrived on the shortcut thread.
+            Shortcut();Thread.Sleep(50);
+            bool pending=Read<object>(app,"selection")!=null;
+            Escape();Thread.Sleep(50);Pump(300);
+            Check("esc-immediate",pending&&Cleared());
+            Picker()?.Close();Pump();
+            using var other=new Form{TopMost=true,KeyPreview=true};
+            int leaks=0;
+            other.KeyDown+=(_,e)=>{if(e.KeyCode==Keys.Escape)leaks++;};
+            Shortcut();Pump(500);
+            var sel=Picker()??throw new Exception("Selector did not reopen");
+            other.Show();other.Activate();Pump(120);
+            Check("esc-focus-moved",GetForegroundWindow()==other.Handle&&sel.Visible);
+            Escape();Pump(260);
+            Check("esc-without-focus",sel.IsDisposed&&Cleared()&&leaks==0);
+            Picker()?.Close();Pump();
+            other.Activate();Pump();Escape();Pump();
+            Check("esc-pass-through",leaks==1);
+            other.Close();
+            Shortcut();Pump(200);Send(160);Escape();Send(160,true);Pump(250);
+            Check("esc-modifier",Cleared());Picker()?.Close();Pump();
+
+            using var editor=Open();Key(editor,Keys.Control|Keys.N);Pump(260);
+            sel=Picker()??throw new Exception("No selection for editor");
+            Call(sel,"SelectMode",3);
+            Call(sel,"OnMouseDown",new MouseEventArgs(MouseButtons.Left,1,30,100,0));
+            Call(sel,"OnMouseMove",new MouseEventArgs(MouseButtons.Left,1,170,190,0));
+            Send(27);Pump(210);Send(27);Send(27,true);Pump(170);
+            Check("esc-drag-and-repeat",Cleared()&&sel.IsDisposed&&editor.Visible&&!editor.IsDisposed&&sel.Result==null&&sel.Area.IsEmpty);
+            Check("esc-preserves-clipboard",Clipboard.GetText()=="retain-before-escape");
+            using var standalone=new Selector(false,false);standalone.Show();Pump();
+            Call(standalone,"ProcessCmdKey",new Message(),Keys.Alt|Keys.Shift|Keys.Escape);Pump();
+            Check("esc-local-modifiers",standalone.IsDisposed);
+        }finally{Send(27,true);Send(160,true);Picker()?.Close();Pump();}
+    }
     static void DesktopChecks(App app){
         Trial("compact-dialogs",CompactDialogs);
         GifTests();
@@ -234,6 +303,8 @@ static class AuditEntry {
             sel.Close();Pump();
         });
         Trial("alt-modes",()=>ModeShortcuts(app));
+        Trial("esc-scenarios",()=>EscapeChecks(app));
+        Trial("width-scenarios",StrokeWidthChecks);
         Trial("focus-reconnect",()=>{
             Check("maple-exe-or-class",App.MapleName("maplestory.exe","")&&App.MapleName("","MapleStoryClass")&&!App.MapleName("other.exe",""));
             Check("ime-s-only",App.IsCaptureKey(0x53,0)&&App.IsCaptureKey(0xE5,0x1F)&&!App.IsCaptureKey(0xE5,0x20)&&!App.IsCaptureKey(0x41,0x1F));

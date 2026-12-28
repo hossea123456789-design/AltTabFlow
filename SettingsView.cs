@@ -127,7 +127,7 @@ partial class App {
             if(!Path.IsPathFullyQualified(folder.Text)){ShowPage(1);throw new Exception("저장할 전체 경로를 입력하세요.");}
             // A disconnected network folder must not block unrelated startup preferences.
             if(folder.Text!=Opt.Folder)Directory.CreateDirectory(folder.Text);
-            var next=new Options{Direct=direct.Checked,Notify=notify.Checked,AutoSave=save.Checked,CloseCopy=close.Checked,Update=update.Checked,Folder=folder.Text,Jpg=fmt.SelectedIndex==1,Interval=(int)delay.Value};
+            var next=new Options{StrokeWidth=Opt.StrokeWidth,Direct=direct.Checked,Notify=notify.Checked,AutoSave=save.Checked,CloseCopy=close.Checked,Update=update.Checked,Folder=folder.Text,Jpg=fmt.SelectedIndex==1,Interval=(int)delay.Value};
             if(state.Unknown){next.Save();Opt=next;f.Close();return;}
             var actual=ElevatedStartup.Inspect();
             if(actual.Unknown)throw new InvalidOperationException(actual.Problem);

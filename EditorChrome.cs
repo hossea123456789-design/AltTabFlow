@@ -104,7 +104,20 @@ partial class Editor {
     readonly ContextMenuStrip more=FlowUI.Menu(),widths=FlowUI.Menu(),colors=FlowUI.Menu();
     readonly ToolStrip bar=new(),bottom=new(){Dock=DockStyle.Bottom};
     readonly ToolStripLabel status=new(){ForeColor=Color.FromArgb(172,184,204)};
-    GlyphButton undoButton,redoButton;
+    GlyphButton undoButton,redoButton,widthButton;
+    void RefreshWidth(){
+        widthButton.Caption=thickness+" px";
+        widthButton.Invalidate();
+    }
+    void SetWidth(int value){
+        App.Opt.StrokeWidth=value;
+        foreach(var editor in Application.OpenForms.OfType<Editor>())
+            if(!editor.IsDisposed)editor.RefreshWidth();
+        try{App.Opt.Save();}
+        catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){
+            App.Warn("굵기는 적용했지만 설정을 저장하지 못했습니다. "+ex.Message);
+        }
+    }
     void BuildChrome(){
         foreach(var row in new[]{bar,bottom}){
             row.GripStyle=ToolStripGripStyle.Hidden;row.Renderer=new ChromeRenderer();
@@ -134,7 +147,7 @@ partial class Editor {
         Tool(Keys.P,"펜");Tool(Keys.A,"화살표");Tool(Keys.S,"사각형");Tool(Keys.O,"타원");Tool(Keys.L,"선");
         Tool(Keys.T,"글자");Tool(Keys.B,"가림");Tool(Keys.E,"지우개");Tool(Keys.X,"자르기");
         Gap();
-        GlyphButton swatch=null,width=null;
+        GlyphButton swatch=null;
         swatch=Add("색상","펜과 도형 색상",()=>ShowMenu(colors,swatch));swatch.Swatch=ink;
         void SetInk(Color c){swatch.Swatch=ink=c;swatch.Invalidate();}
         colors.ShowImageMargin=widths.ShowImageMargin=true;
@@ -152,9 +165,10 @@ partial class Editor {
             Sample(colors,label,c,20,()=>SetInk(c));
         colors.Items.Add(new ToolStripSeparator());
         colors.Items.Add("직접 선택…",null,(_,_)=>{using var d=new ColorDialog{Color=ink,FullOpen=true};if(d.ShowDialog(this)==DialogResult.OK)SetInk(d.Color);});
-        width=Add("굵기","선 두께",()=>ShowMenu(widths,width),58);width.Caption="4 px";
-        foreach(int w in new[]{1,2,3,4,6,8,12,16,24,36})
-            Sample(widths,w+" px",LightInk,Math.Min(23,w+2),()=>{thickness=w;width.Caption=w+" px";width.Invalidate();});
+        widthButton=Add("굵기","선 두께",()=>ShowMenu(widths,widthButton),58);
+        RefreshWidth();
+        foreach(int w in Options.StrokeSizes)
+            Sample(widths,w+" px",LightInk,Math.Min(23,w+2),()=>SetWidth(w));
         void Extra(string title,Action act)=>more.Items.Add(title,null,(_,_)=>App.Safe(act));
         Extra("이미지 열기     Ctrl+O",()=>App.Current.Open());
         Extra("Windows 텍스트     Shift+F",WindowsText);
