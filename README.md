@@ -1,8 +1,12 @@
-# CaptureFlow 0.1.10
+# CaptureFlow 0.1.11
 
 Windows 10 2004 이상 또는 Windows 11 x64용 캡처·편집·녹화 도구입니다. AltTabFlow와 별도 프로그램이며 동시에 사용할 수 있습니다.
 
-[설치 ZIP](https://github.com/hossea123456789-design/AltTabFlow/releases/download/captureflow-v0.1.10/CaptureFlow-Setup.zip) · [배포 기록](https://github.com/hossea123456789-design/AltTabFlow/releases/tag/captureflow-v0.1.10) · [소스](https://github.com/hossea123456789-design/AltTabFlow/tree/captureflow)
+[설치 ZIP](https://github.com/hossea123456789-design/AltTabFlow/releases/download/captureflow-v0.1.11/CaptureFlow-Setup.zip) · [배포 기록](https://github.com/hossea123456789-design/AltTabFlow/releases/tag/captureflow-v0.1.11) · [소스](https://github.com/hossea123456789-design/AltTabFlow/tree/captureflow)
+
+## 0.1.11 편집기 마우스 포인터
+
+- 캡처 영역을 선택할 때만 십자 커서를 사용합니다. 편집 화면에서는 펜, 도형, 자르기 등을 사용할 때도 Windows 기본 화살표로 표시됩니다.
 
 ## 0.1.10 캡처 모드 단축키와 한 줄 안내
 

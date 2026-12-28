@@ -48,7 +48,7 @@ partial class Editor:Form {
     int thickness=4;
     Dictionary<Keys,ToolStripButton> buttons=new();
     Panel scroll=new(){Dock=DockStyle.Fill,AutoScroll=true,BackColor=CanvasColor};
-    PictureBox canvas=new(){Cursor=Cursors.Cross,BackColor=Color.White};
+    PictureBox canvas=new(){Cursor=Cursors.Default,BackColor=Color.White};
     double zoom=1;
     bool fit=true;
     Mark live;
@@ -78,7 +78,13 @@ partial class Editor:Form {
         };
         canvas.MouseDown+=Begin;canvas.MouseMove+=MovePen;canvas.MouseUp+=End;
         canvas.MouseCaptureChanged+=(_,_)=>{if(!canvas.Capture){live=null;canvas.Invalidate();}};
-        scroll.Resize+=(_,_)=>LayoutCanvas();Shown+=(_,_)=>LayoutCanvas();
+        scroll.Resize+=(_,_)=>LayoutCanvas();
+        Shown+=(_,_)=>{
+            LayoutCanvas();
+            // A stationary pointer may not receive WM_SETCURSOR after the selector closes.
+            if(ContainsFocus&&canvas.ClientRectangle.Contains(canvas.PointToClient(Cursor.Position)))
+                Cursor.Current=canvas.Cursor;
+        };
         Choose(Keys.P);
     }
     void LayoutCanvas(){

@@ -304,6 +304,37 @@ static class AuditEntry {
             Check("timing-boundary",Read<int>(s,"mode")==4);
             s.Close();Pump();
         });
+        Trial("editor-pointer",()=>{
+            var saved=Cursor.Position;
+            bool direct=App.Opt.Direct;
+            Editor editor=null;
+            try{
+                App.Opt.Direct=true;
+                Shortcut();Pump(250);
+                var sel=Read<Selector>(app,"picker")??throw new Exception("Missing capture selector");
+                var work=Screen.PrimaryScreen.WorkingArea;
+                Cursor.Position=new Point(work.Left+work.Width/2,work.Top+work.Height/2);
+                Pump();
+                var end=sel.PointToClient(Cursor.Position);
+                Check("pointer-cross-during-selection",sel.Cursor==Cursors.Cross&&Cursor.Current?.Handle==Cursors.Cross.Handle);
+                Drag(sel,end.X-240,end.Y-180,end.X,end.Y);Pump(180);
+                editor=Application.OpenForms.OfType<Editor>().Single();
+                var canvas=Read<PictureBox>(editor,"canvas");
+                Check("pointer-stationary-after-capture",canvas.ClientRectangle.Contains(canvas.PointToClient(Cursor.Position))&&
+                    canvas.Cursor==Cursors.Default&&Cursor.Current?.Handle==Cursors.Default.Handle);
+                Cursor.Position=canvas.PointToScreen(new Point(45,45));Pump();
+                foreach(var tool in new[]{Keys.P,Keys.S,Keys.X,Keys.E,Keys.T}){
+                    Key(editor,tool);Pump(30);
+                    Check("pointer-tool-"+tool,canvas.Cursor==Cursors.Default&&Cursor.Current?.Handle==Cursors.Default.Handle);
+                }
+                Key(editor,Keys.P);Mouse(editor,"Begin",45,45);Mouse(editor,"MovePen",58,60);
+                Check("pointer-while-drawing",canvas.Capture&&Cursor.Current?.Handle==Cursors.Default.Handle);
+                Mouse(editor,"End",58,60);
+            }finally{
+                editor?.Close();Read<Selector>(app,"picker")?.Close();
+                App.Opt.Direct=direct;Cursor.Position=saved;Pump();
+            }
+        });
         Trial("selection",()=>{
             using var sel=new Selector(false);sel.Show();Pump();
             Drag(sel,300,210,100,100);using var result=sel.Result;
